@@ -18,6 +18,7 @@ Rectangle {
   property string stateName: "disconnected"
   property var sessionTelemetry: null
   property bool serverBusy: false
+  property bool serverAutoSelectAvailable: false
   property int captureDelay: 400
   property int settleDelay: 180
   property bool reducedMotion: false
@@ -67,15 +68,24 @@ Rectangle {
     for(var i=0;i<children.length;i++) all(children[i],predicate,list)
     return list
   }
-  function snapshot() { return {state:fixture.stateName,busy:fixture.serverBusy,telemetry:fixture.sessionTelemetry,revision:"fixture",activeServer:(fixture.servers.find(function(x){return x.id===fixture.selectedServer}) || {name:fixture.selectedServer}).name,routingMode:fixture.route,routingAppsMode:fixture.appRule,configMode:"generated",capabilities:{connect:true}} }
+  function snapshot() {
+    var capabilities = {connect:true}
+    if (fixture.serverAutoSelectAvailable) capabilities.serverAutoSelect = true
+    return {state:fixture.stateName,busy:fixture.serverBusy,telemetry:fixture.sessionTelemetry,revision:"fixture",activeServer:(fixture.servers.find(function(x){return x.id===fixture.selectedServer}) || {name:fixture.selectedServer}).name,routingMode:fixture.route,routingAppsMode:fixture.appRule,configMode:"generated",capabilities:capabilities}
+  }
   function complete(request, forcedError) {
     var method=request.method, p=request.params, result=fixture.snapshot(), error=null
-    if (forcedError) error={code:"invalid_argument",message:"Fixture rejected input"}
+    if (forcedError) error=typeof forcedError === "object" ? forcedError : {code:"invalid_argument",message:"Fixture rejected input"}
     if (!error) switch(method) {
       case "snapshot": break
       case "disconnect": fixture.stateName="disconnected";result=fixture.snapshot();break
+      case "cancel":
+        result={cancelled:!!fixture.held && fixture.held.id===p.id}
+        if (result.cancelled) Qt.callLater(function(){fixture.release({code:"cancelled",message:"Fixture cancelled"})})
+        break
       case "servers.list": result={items:fixture.servers.map(function(x) {return Object.assign({},x,{selected:x.id===fixture.selectedServer})}),total:fixture.servers.length};break
       case "servers.select": fixture.selectedServer=p.id;result=fixture.snapshot();break
+      case "servers.autoSelect": fixture.selectedServer="sub";result=fixture.snapshot();break
       case "servers.import": fixture.servers=fixture.servers.concat([{id:"imported",name:"Imported server (fixture)",protocol:"vless",source:"manual",removable:true}]);break
       case "servers.remove": fixture.servers=fixture.servers.filter(function(x){return x.id!==p.id});break
       case "servers.test": result={id:p.id,reachable:true,latencyMs:42};break
@@ -234,6 +244,41 @@ Rectangle {
       fixture.release(false);wait(45);expect(!p.showImportBox);equal(area.text,"");visibleNotice("servers.imported")
       click(button(p,"action.import"));fill(area,"discard me");click(button(p,"action.cancel"));expect(!p.showImportBox);equal(area.text,"")
       console.log("QML_PASS servers empty rejected-text retained pending imported cancel")
+    }
+    function serverAutoSelect() {
+      go("servers")
+      var p=page("Servers")
+      expect(!fixture.find(p,function(x){return x.visible && x.objectName==="vpnServerAutoSelect"}),"Old snapshot hides Auto-select")
+      fixture.serverAutoSelectAvailable=true;backend.refreshSnapshot();wait(30)
+      var action=byName("vpnServerAutoSelect")
+      expect(byName("vpnServerRow-manual").current)
+      fixture.holdMethod="servers.autoSelect";click(action)
+      equal(fixture.lastParams.revision,"fixture")
+      equal(action.text,backend.tr("servers.autoSelecting"));expect(action.busy && !action.enabled)
+      fixture.release({code:"no_verified_server",message:"Fixture failure"});wait(45)
+      visibleNotice("servers.noVerifiedServer")
+      expect(byName("vpnServerRow-manual").current && !byName("vpnServerRow-sub").current)
+      expect(action.enabled,"Auto-select can be retried")
+
+      fixture.holdMethod="servers.autoSelect";activate(action)
+      var requestId=fixture.held.id
+      backend.state="connecting"
+      click(byName("vpnCancelServerAutoSelect"))
+      equal(fixture.lastParams.id,requestId)
+      equal(count("disconnect"),0,"Cancel addresses the selection request during a connection transition")
+      backend.state="disconnected"
+      visibleNotice("error.cancelled")
+      expect(byName("vpnServerRow-manual").current)
+
+      var search=fixture.find(p,function(x){return x.placeholderText===backend.tr("servers.searchPlaceholder")})
+      fill(search,"Frankfurt")
+      click(action)
+      equal(search.text,"","A successful choice is visible even after a search")
+      expect(!byName("vpnServerRow-manual").current && byName("vpnServerRow-sub").current)
+      equal(backend.activeServer,fixture.servers[1].name)
+      activate(byName("vpnServerRow-manual"),Qt.Key_Space)
+      expect(byName("vpnServerRow-manual").current,"Manual choice remains available")
+      console.log("QML_PASS serverAutoSelect old-snapshot pending failure-retention cancel refreshed-selection manual-selection")
     }
     function customImport() {
       go("custom");var p=page("CustomConfig");click(button(p,"custom.addTitle"));expect(p.showImportForm)
@@ -438,6 +483,7 @@ Rectangle {
       else if(fixture.suite==="probesAndPreferences") probesAndPreferences()
       else if(fixture.suite==="subscriptions") subscriptions()
       else if(fixture.suite==="servers") serversImport()
+      else if(fixture.suite==="serverAutoSelect") serverAutoSelect()
       else if(fixture.suite==="custom") customImport()
       else if(fixture.suite==="rules") rules()
       else if(fixture.suite==="settings") settings()

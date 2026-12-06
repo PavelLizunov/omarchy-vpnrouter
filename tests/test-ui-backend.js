@@ -258,7 +258,7 @@ assert.strictEqual(root.capabilities.connect,false);
 assert.strictEqual(Protocol.parseFrame('{"v":1,"event":"state","data":[]}').error,'invalid_event_data');
 console.log('PASS: real QML pagination 125 rows, malformed/empty pages, probe null/0/error, missing backend, queue overflow and crash cleanup');
 root.fakeBackend={write(text) {written.push(JSON.parse(text));}};ctx.backendProc.running=true;
-for(const [method,params,expected] of [['connect',{},100000],['disconnect',{},35000],['servers.verify',{id:'probe'},20000],['free.verify',{id:'probe'},20000],['servers.test',{id:'probe'},15000]]) {
+for(const [method,params,expected] of [['connect',{},100000],['disconnect',{},35000],['servers.autoSelect',{},100000],['servers.verify',{id:'probe'},20000],['free.verify',{id:'probe'},20000],['servers.test',{id:'probe'},15000]]) {
   root.sendRequest(method,params);const cb=root._pendingCallbacks[written.at(-1).id];
   assert(cb.deadline-Date.now()>expected-1000 && cb.deadline-Date.now()<=expected);
   reply(snapshot);
@@ -267,6 +267,8 @@ root.subscriptionsTotal=3;root.refreshSubscription();
 assert(root._pendingCallbacks[written.at(-1).id].deadline-Date.now()>59000);
 root.backendExited(1);
 console.log('PASS: request budgets cover backend connect/warmup/stop, verification and multi-subscription refresh');
+
+
 root.fakeBackend={write(text) {written.push(JSON.parse(text));}};ctx.backendProc.running=true;
 root.state='disconnected';root.capabilities={connect:true};root.connect();
 assert.strictEqual(root.connect(),null,'A quick bar double click cannot duplicate connect');
@@ -406,7 +408,7 @@ console.log('PASS: eight backend error codes use EN/RU catalogs through split wi
 // Every public request wrapper must finalize a wire error once and permit retry.
 const requestActions = [
   ['refreshSnapshot',[]], ['connect',[]], ['disconnect',[]], ['cancel',['fixture-target']],
-  ['listServers',[0,100]], ['selectServer',['probe']], ['importServers',['fixture']],
+  ['listServers',[0,100]], ['selectServer',['probe']], ['autoSelectServer',[]], ['importServers',['fixture']],
   ['removeServer',['probe']], ['testServer',['probe']], ['verifyServer',['probe']],
   ['listSubscriptions',[0,100]], ['addSubscription',['Fixture','https://example.invalid/sub']],
   ['removeSubscription',['one']], ['refreshSubscription',['one']], ['enableSubscription',['one',false]],
@@ -419,7 +421,7 @@ const requestActions = [
 ];
 const exercisedMethods = new Set();
 for (const [action,args] of requestActions) {
-  root.state='disconnected';root.capabilities={connect:true};root.configMode='custom';root.activeServer='Fixture';
+  root.state='disconnected';root.capabilities={connect:true,serverAutoSelect:true};root.configMode='custom';root.activeServer='Fixture';
   root.clearLastError();
   let successes=0, failures=0, notices=0;
   root.errorNotice=()=>{notices++;};
@@ -448,7 +450,7 @@ for (const [action,args] of requestActions) {
 const declaredMethods = new Set([...read('Service.qml').matchAll(/sendRequest\("([^"]+)"/g)].map(match=>match[1]));
 assert.deepStrictEqual([...exercisedMethods].sort(),[...declaredMethods].sort(),'Every request wrapper is exercised');
 root.errorNotice=()=>{};root.clearLastError();
-console.log('PASS: all 38 request wrappers finalize wire rejection once without success-only refreshes or stranded requests');
+console.log('PASS: all request wrappers finalize wire rejection once without success-only refreshes or stranded requests');
 
 // State events may be dropped/coalesced by the bounded backend output queue.
 root.busy=true;root.state='disconnected';
@@ -621,3 +623,48 @@ root.cancel();
 assert.strictEqual(written.at(-1).method,'disconnect','A reattached connect has no former callback ID');
 reply(snapshot);root.isConnecting=false;
 console.log('PASS: Cancel after reattach uses global urgent disconnect');
+
+{
+  const prior = {id: 'manual', name: 'Fixture', selected: true};
+  const winner = {id: 'subscription', name: 'Fixture', selected: false};
+  const available = {...snapshot, activeServer: prior.name,
+    capabilities: {...snapshot.capabilities, serverAutoSelect: true}};
+  const before = written.length;
+  for (const capabilities of [snapshot.capabilities, {...snapshot.capabilities, serverAutoSelect: 'true'}]) {
+    root.applySnapshot({...available, capabilities});
+    assert.strictEqual(root.capabilities.serverAutoSelect, false, 'Only a boolean capability enables Auto-select');
+    assert.strictEqual(root.autoSelectServer(), null);
+  }
+  assert.strictEqual(written.length, before);
+
+  root.applySnapshot(available);
+  root.servers = [prior, winner];
+  root.refreshSnapshot();
+  root.autoSelectServer();
+  assert.strictEqual(written.at(-1).method, 'snapshot', 'Auto-select uses the ordinary serialized queue');
+  reply({...available, revision: 'latest'});
+  assert.strictEqual(written.at(-1).method, 'servers.autoSelect');
+  assert.deepStrictEqual(written.at(-1).params, {revision: 'latest'});
+  assert.strictEqual(root.activeOperation, 'servers.autoSelect');
+  assert.strictEqual(root.autoSelectServer(), null, 'A second click cannot duplicate the active operation');
+  reply({code: 'no_verified_server', message: 'Fixture failure'}, true);
+  assert.strictEqual(root.lastErrorKey, 'servers.noVerifiedServer');
+  assert.strictEqual(root.activeOperation, '');
+  assert.strictEqual(root.servers.find(item => item.selected).id, prior.id);
+
+  root.autoSelectServer();
+  reply({state: 'disconnected'});
+  assert.strictEqual(root.lastErrorKey, 'error.protocol');
+  assert.strictEqual(root.servers.find(item => item.selected).id, prior.id);
+
+  root.autoSelectServer();
+  reply({...available, revision: 'selected'});
+  assert.strictEqual(root.lastErrorKey, '');
+  assert.strictEqual(root.revision, 'selected');
+  assert.strictEqual(written.at(-1).method, 'servers.list');
+  reply({items: [{...prior, selected: false}, {...winner, selected: true}], total: 2});
+  assert.strictEqual(root.servers.find(item => item.selected).id, winner.id, 'Refresh uses row identity even when names match');
+  root.backendExited(1);
+  assert.strictEqual(root.capabilities.serverAutoSelect, false);
+}
+console.log('PASS: Auto-select capability, dispatch revision, duplicate guard, localized failure and exact-row refresh');

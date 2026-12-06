@@ -10,14 +10,20 @@ if (process.env.GITHUB_ACTIONS === 'true') {
   git('fetch', '--quiet', '--depth=1', 'origin', 'refs/tags/v*:refs/tags/v*');
 }
 const version = JSON.parse(fs.readFileSync(path.join(repo, 'manifest.json'), 'utf8')).version;
-assert.match(version, /^\d+\.\d+\.\d+$/, 'Use a three-part plugin release version');
+const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-r([1-9]\d*))?$/;
+assert.match(version, versionPattern, 'Use a three-part plugin version with an optional -rN revision');
+const versionParts = value => versionPattern.exec(value.replace(/^v/, '')).slice(1)
+  .map(part => part === undefined ? Number.POSITIVE_INFINITY : Number(part));
 const compare = (a, b) => {
-  const left = a.replace(/^v/, '').split('.').map(Number);
-  const right = b.replace(/^v/, '').split('.').map(Number);
-  for (let i = 0; i < 3; i++) if (left[i] !== right[i]) return left[i] - right[i];
+  const left = versionParts(a);
+  const right = versionParts(b);
+  for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return left[i] - right[i];
   return 0;
 };
-const released = git('tag', '--list', 'v*').split('\n').filter(tag => /^v\d+\.\d+\.\d+$/.test(tag));
+assert(compare('2.51.4-r2', 'v2.51.4-r10') < 0, 'Rolling revisions must compare numerically');
+assert(compare('2.51.4-r2', 'v2.51.4') < 0, 'The stable version must follow its rolling candidates');
+assert(compare('2.51.4-r2', 'v2.51.3') > 0, 'A new patch candidate must follow the previous stable patch');
+const released = git('tag', '--list', 'v*').split('\n').filter(tag => versionPattern.test(tag.slice(1)));
 assert(released.length, 'Release tags are required; fetch origin release tags before running locally');
 const latest = released.sort(compare).at(-1);
 assert(compare(version, latest) >= 0, `Plugin ${version} is older than released ${latest}`);
