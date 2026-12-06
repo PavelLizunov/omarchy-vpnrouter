@@ -20,6 +20,8 @@ Item {
   property bool pending: false
   property string noticeKey: ""
   property bool noticeError: false
+  readonly property bool autoSelectAvailable: !!service && !!service.capabilities && service.capabilities.serverAutoSelect === true
+  readonly property bool autoSelecting: !!service && service.activeOperation === "servers.autoSelect"
 
   function tr(key, args) {
     var _ = i18nRevision
@@ -71,24 +73,51 @@ Item {
     spacing: Commons.Style.space(10)
 
     // Top action bar
-    Row {
+    Flow {
+      id: actionBar
       visible: !root.showImportBox
       width: parent.width
       spacing: Commons.Style.space(8)
 
       TextField {
         id: searchField
-        width: parent.width - importToggleBtn.width - Commons.Style.space(8)
+        width: {
+          var remaining = actionBar.width - actions.implicitWidth - actionBar.spacing
+          return remaining >= Commons.Style.space(100) ? remaining : actionBar.width
+        }
         placeholderText: root.tr("servers.searchPlaceholder")
         onTextChanged: root.searchQuery = text
       }
 
-      Button {
-        id: importToggleBtn
-        text: "+ " + root.tr("action.import")
-        variant: "normal"
-        enabled: !root.pending
-        onClicked: root.openImportForm()
+      Row {
+        id: actions
+        spacing: actionBar.spacing
+
+        Button {
+          objectName: "vpnServerAutoSelect"
+          visible: root.autoSelectAvailable
+          enabled: visible && root.service.serversLoaded && root.service.servers.length > 0 &&
+            !root.service.activeOperation && !root.service.busy && !root.service.transportStalled
+          busy: root.autoSelecting
+          text: root.tr(root.autoSelecting ? "servers.autoSelecting" : "servers.autoSelect")
+          onClicked: root.service.autoSelectServer(function() { if (searchField) searchField.text = "" })
+        }
+
+        IconButton {
+          objectName: "vpnCancelServerAutoSelect"
+          visible: root.autoSelecting
+          icon: "󰅖"
+          tooltipText: root.tr("action.cancel")
+          onClicked: root.service.cancel(root.service.activeRequestId)
+        }
+
+        Button {
+          id: importToggleBtn
+          text: "+ " + root.tr("action.import")
+          variant: "normal"
+          enabled: !root.pending && !root.autoSelecting
+          onClicked: root.openImportForm()
+        }
       }
     }
 
@@ -279,6 +308,7 @@ Item {
               readonly property string probeOperation: Model.probeOperation(root.service, "servers", modelData.id)
               objectName: "vpnServerRow-" + modelData.id
               activeFocusOnTab: true
+              enabled: !root.autoSelecting
               onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(serverRowRect) })
               Keys.onReturnPressed: if (root.service) root.service.selectServer(modelData.id)
               Keys.onEnterPressed: if (root.service) root.service.selectServer(modelData.id)

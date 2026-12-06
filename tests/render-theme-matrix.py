@@ -161,7 +161,7 @@ def render(name, theme, properties, reference=False, width=None, height=None):
 try:
     if args.mode in ['all', 'check']:
         suites = ['compactLayout', 'settingsFooter', 'errorDetails', 'helperRecovery', 'dangerContrast', 'barContrast', 'rowProbes', 'loading', 'names', 'lazySections', 'serviceQueue', 'sessionLifetime', 'sessionDataReattach', 'brand', 'states', 'routing', 'summary', 'geometry', 'subscriptions',
-                  'servers', 'custom', 'rules', 'settings', 'appsDiscovery', 'actions', 'keyboard', 'pointerForms',
+                  'servers', 'serverAutoSelect', 'custom', 'rules', 'settings', 'appsDiscovery', 'actions', 'keyboard', 'pointerForms',
                   'layoutFit', 'focusCues', 'homeReturn', 'probesAndPreferences']
         if args.suites:
             suites = args.suites.split(',')

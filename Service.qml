@@ -111,13 +111,14 @@ Item {
       timeout: "error.timeout", unavailable: "backend.connectUnavailable", not_removable: "error.notRemovable",
       not_found: "error.notFound", storage_error: "error.storage", internal_error: "error.generic",
       invalid_request: "error.protocol", invalid_argument: "form.failed", stop_failed: "error.stopFailed",
-      subscription_refresh_failed: "subscriptions.refreshFailed", connect_failed: "error.connectFailed", vpn_conflict: "error.vpnConflict",
+      subscription_refresh_failed: "subscriptions.refreshFailed", no_verified_server: "servers.noVerifiedServer",
+      connect_failed: "error.connectFailed", vpn_conflict: "error.vpnConflict",
       depth_limit_exceeded: "error.depthLimit", duplicate_key: "error.duplicateKey", invalid_id: "error.invalidId",
       invalid_version: "error.invalidVersion", payload_too_large: "error.payloadTooLarge",
       unknown_method: "error.unknownMethod", unsupported: "error.unsupported", controller_busy: "backend.controllerBusy" })[code] || ""
   }
   // Safe default: connect is false until handshake/snapshot explicitly confirms it
-  property var capabilities: ({ connect: false, killSwitch: false, dnsLockdown: false })
+  property var capabilities: ({ connect: false, killSwitch: false, dnsLockdown: false, serverAutoSelect: false })
 
   // Active in-flight operation description (for pending/busy indicator)
   property string activeOperation: ""
@@ -459,7 +460,7 @@ Item {
     root.backendMissing = exitCode === 127
     root.state = "unavailable"
     root.telemetry = null
-    root.capabilities = ({ connect: false, killSwitch: false, dnsLockdown: false })
+    root.capabilities = ({ connect: false, killSwitch: false, dnsLockdown: false, serverAutoSelect: false })
     root.unavailableReason = ""
     root.unavailableReasonCode = null
     root.appsLoaded = false
@@ -773,7 +774,7 @@ Item {
     // Match backend budgets: connect has 60 s launch + 20 s warmup + teardown;
     // disconnect may wait for the lifecycle gate and then stop the core.
     var timeoutDuration = customTimeoutMs || ({ connect: 100000, disconnect: 35000,
-      "servers.verify": 20000, "free.verify": 20000 })[method] || root.requestDeadlineMs
+      "servers.autoSelect": 100000, "servers.verify": 20000, "free.verify": 20000 })[method] || root.requestDeadlineMs
     if (!customTimeoutMs && method === "subscriptions.refresh")
       timeoutDuration = Math.min(1800000, Math.max(30000, (originalParams.id ? 1 : root.subscriptionsTotal || 1) * 20000))
 
@@ -987,6 +988,22 @@ Item {
 
   function selectServer(id, onDone, onError) {
     return sendRequest("servers.select", { revision: root.revision, id: id }, function(res) {
+      applySnapshot(res)
+      listServers()
+      if (onDone) onDone(res)
+    }, onError)
+  }
+
+  function autoSelectServer(onDone, onError) {
+    if (!root.capabilities || root.capabilities.serverAutoSelect !== true ||
+        root.activeOperation === "servers.autoSelect") return null
+    return sendRequest("servers.autoSelect", { revision: root.revision }, function(res) {
+      if (!res || typeof res.state !== "string" || typeof res.revision !== "string" ||
+          typeof res.activeServer !== "string") {
+        root.setLastError("error.protocol", [], "", "servers.autoSelect")
+        if (onError) onError({ code: "invalid_snapshot", message: root.lastError })
+        return
+      }
       applySnapshot(res)
       listServers()
       if (onDone) onDone(res)

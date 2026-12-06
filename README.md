@@ -5,11 +5,10 @@ Native QML panel and bar widget for VPNRouter, running inside the Omarchy shell.
 
 [Русский](README.ru.md) · [Releases](https://github.com/PavelLizunov/omarchy-vpnrouter/releases) · [Current status](plans/current-status.md)
 
-Plugin **2.51.0** includes VPNRouter Headless **2.51.0-r1** in a separately
-versioned Arch package. Follow the [upgrade steps](docs/guide.md#upgrading-an-existing-installation)
+Plugin **2.51.1** includes VPNRouter Headless in a separately versioned
+[Arch package](backend/bundle.json). Follow the [upgrade steps](docs/guide.md#upgrading-an-existing-installation)
 if you previously installed a plugin-local backend with `setup --backend-dir`.
 Then refresh the subscription to load any DNSTT profiles the provider offers.
-See [release notes](docs/releases/2.51.0.md) for the exact package version.
 
 The plugin runs **unsandboxed inside the shared `omarchy-shell` process with your
 user permissions**. Its code and dependencies have that same access; Marketplace
@@ -98,7 +97,10 @@ Advanced sections expose servers, subscriptions, apps, routing rules, profiles,
 custom configs, settings, diagnostics and the free pool.
 
 The language control switches EN/RU/AUTO. Tab moves focus; Escape closes the
-panel. Multiline editors use Ctrl+Enter to submit. Basic Test and proxied HTTP
+panel. Multiline editors use Ctrl+Enter to submit. In **Servers**, **Auto-select**
+checks eligible subscription servers over HTTPS and selects the fastest one
+that responds within the probe window. Your current selection is kept if all
+checks fail. Basic Test and proxied HTTP
 Verify are separate actions; a missing latency value does not mean offline.
 
 See the [guide](docs/guide.md) for shortcuts, preferences, setup, updates,
