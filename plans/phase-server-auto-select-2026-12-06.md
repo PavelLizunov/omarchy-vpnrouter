@@ -26,3 +26,10 @@ smoke in [CI](https://github.com/PavelLizunov/VPNRouter/actions/runs/47621768593
 The bundled binary advertised the capability and returned
 `no_verified_server` for an empty subscription list in an isolated NDJSON check.
 Live selection with a subscription and VPN traffic remains unverified.
+
+The Omarchy candidate version is `2.51.4-r2`. The version gate accepts
+rolling `-rN` tags and compares the revision numerically. The Arch package
+keeps its pacman version and bundles sing-box-vpnctl `1.14.7-vpnctl.1`.
+Its Linux build matches the source revision and build tags of the Windows
+core from VPNRouter `v2.51.4-r3`. That desktop and Android release also uses
+`1.14.7-vpnctl.1` for the Linux, macOS, and Android runtime packages.

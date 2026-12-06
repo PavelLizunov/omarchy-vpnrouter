@@ -5,8 +5,9 @@
 
 [English](README.md) · [Релизы](https://github.com/PavelLizunov/omarchy-vpnrouter/releases) · [Текущий статус](plans/current-status.md)
 
-Плагин **2.51.1** включает VPNRouter Headless в [пакете Arch](backend/bundle.json)
-с отдельным номером версии. Если раньше ставили локальный Headless командой
+Плагин **2.51.4-r2** включает VPNRouter Headless и sing-box-vpnctl
+**1.14.7-vpnctl.1** в [пакете Arch](backend/bundle.json) с отдельным номером версии.
+Если раньше ставили локальный Headless командой
 `setup --backend-dir`, сначала выполните [порядок обновления](docs/guide.ru.md#обновление-существующей-установки).
 Затем обновите подписку, чтобы загрузить профили DNSTT, которые выдаёт
 провайдер.

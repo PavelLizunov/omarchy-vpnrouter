@@ -5,8 +5,9 @@ Native QML panel and bar widget for VPNRouter, running inside the Omarchy shell.
 
 [Русский](README.ru.md) · [Releases](https://github.com/PavelLizunov/omarchy-vpnrouter/releases) · [Current status](plans/current-status.md)
 
-Plugin **2.51.1** includes VPNRouter Headless in a separately versioned
-[Arch package](backend/bundle.json). Follow the [upgrade steps](docs/guide.md#upgrading-an-existing-installation)
+Plugin **2.51.4-r2** includes VPNRouter Headless and sing-box-vpnctl
+**1.14.7-vpnctl.1** in a separately versioned [Arch package](backend/bundle.json).
+Follow the [upgrade steps](docs/guide.md#upgrading-an-existing-installation)
 if you previously installed a plugin-local backend with `setup --backend-dir`.
 Then refresh the subscription to load any DNSTT profiles the provider offers.
 
