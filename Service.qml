@@ -117,7 +117,8 @@ Item {
       unknown_method: "error.unknownMethod", unsupported: "error.unsupported", controller_busy: "backend.controllerBusy" })[code] || ""
   }
   // Safe default: connect is false until handshake/snapshot explicitly confirms it
-  property var capabilities: ({ connect: false, killSwitch: false, dnsLockdown: false })
+  property string superStrictState: "off"
+  property var capabilities: ({ connect: false, killSwitch: false, dnsLockdown: false, superStrict: false })
 
   // Active in-flight operation description (for pending/busy indicator)
   property string activeOperation: ""
@@ -153,6 +154,7 @@ Item {
     mtu: 1420,
     ipv6Enabled: false,
     strictRoute: false,
+    superStrictMode: false,
     strictDns: false,
     dnsMode: "vpn_only",
     bypassRussianTraffic: true,
@@ -459,7 +461,8 @@ Item {
     root.backendMissing = exitCode === 127
     root.state = "unavailable"
     root.telemetry = null
-    root.capabilities = ({ connect: false, killSwitch: false, dnsLockdown: false })
+    root.superStrictState = "unverified"
+    root.capabilities = ({ connect: false, killSwitch: false, dnsLockdown: false, superStrict: false })
     root.unavailableReason = ""
     root.unavailableReasonCode = null
     root.appsLoaded = false
@@ -706,6 +709,7 @@ Item {
     root.busy = norm.busy
     root.errorCode = norm.errorCode || ""
     root.capabilities = norm.capabilities
+    root.superStrictState = norm.superStrictState
     root.unavailableReason = norm.unavailableReason
     root.unavailableReasonCode = norm.unavailableReasonCode || null
     root.snapshotLoaded = true
@@ -1300,6 +1304,7 @@ Item {
           mtu: res.mtu !== undefined ? res.mtu : 1420,
           ipv6Enabled: res.ipv6Enabled === true,
           strictRoute: res.strictRoute === true,
+          superStrictMode: res.superStrictMode === true,
           strictDns: res.strictDns === true,
           dnsMode: res.dnsMode || "vpn_only",
           dnsModeOverride: res.dnsModeOverride !== undefined ? res.dnsModeOverride : (res.dnsMode || "vpn_only"),

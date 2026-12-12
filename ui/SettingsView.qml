@@ -53,6 +53,19 @@ Item {
   // Local draft values
   property int mtuVal: (service && service.settingsData) ? service.settingsData.mtu : 1420
   property bool ipv6Val: (service && service.settingsData) ? service.settingsData.ipv6Enabled : false
+  property bool superStrictVal: savedSuperStrict
+  readonly property bool savedSuperStrict: !!(service && service.settingsData && service.settingsData.superStrictMode === true)
+  readonly property bool hasSuperStrictCap: !!(service && service.capabilities && service.capabilities.superStrict === true)
+  readonly property string superStrictDescription: {
+    var hint = root.tr("settings.superStrictHint")
+    if (!root.hasSuperStrictCap && !root.savedSuperStrict) return root.tr("settings.superStrictUnsupported")
+    if (!root.savedSuperStrict) return hint
+    var state = service ? service.superStrictState : "unverified"
+    if (state === "protected" && service.state === "connected" && root.hasSuperStrictCap)
+      return root.tr("settings.superStrictProtected") + "\n" + hint
+    if (state === "network_blocked") return root.tr("settings.superStrictBlocked") + "\n" + hint
+    return root.tr("settings.superStrictUnverified") + "\n" + hint
+  }
   property bool strictRouteVal: (service && service.settingsData) ? service.settingsData.strictRoute : false
   property bool strictDnsVal: (service && service.settingsData) ? service.settingsData.strictDns : false
   property var dnsModeVal: savedDnsMode()
@@ -81,6 +94,7 @@ Item {
   readonly property bool hasDnsLockdownCap: !!(service && service.capabilities && service.capabilities.dnsLockdown === true)
 
   readonly property string dnsExplanationText: {
+    if (root.superStrictVal) return root.tr("settings.superStrictDns")
     // Explain the editable draft, not saved backend prose or live DNS state.
     var isFull = !!(service && service.routingMode === "full")
     if (root.isCustomMode) {
@@ -111,6 +125,8 @@ Item {
     }
     // Omit unavailable protection rather than resubmitting an unsupported true
     // value or silently disabling an existing safety preference.
+    if (root.superStrictVal !== root.savedSuperStrict && (root.hasSuperStrictCap || root.savedSuperStrict))
+      payload.superStrictMode = root.superStrictVal
     if (root.hasDnsLockdownCap) payload.dnsLeakLockdown = root.dnsLeakVal
     // dnsMode is profile data on current Core. Sending it makes settings.set fail.
     return payload
@@ -122,6 +138,7 @@ Item {
     root.mtuVal = data.mtu
     mtuInput.text = String(data.mtu)
     root.ipv6Val = data.ipv6Enabled
+    root.superStrictVal = data.superStrictMode === true
     root.strictRouteVal = data.strictRoute
     root.strictDnsVal = data.strictDns
     root.bypassRuVal = data.bypassRussianTraffic
@@ -224,6 +241,16 @@ Item {
           label: root.tr("settings.ipv6")
           checked: root.ipv6Val
           onToggled: function(val) { root.ipv6Val = val }
+        }
+
+        Toggle {
+          objectName: "vpnSuperStrictToggle"
+          width: parent.width
+          label: root.tr("settings.superStrict")
+          description: root.superStrictDescription
+          enabled: !root.pending && (root.hasSuperStrictCap || root.savedSuperStrict)
+          checked: root.superStrictVal
+          onToggled: function(val) { root.superStrictVal = val }
         }
 
         Toggle {
