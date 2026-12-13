@@ -117,6 +117,7 @@ Item {
       unknown_method: "error.unknownMethod", unsupported: "error.unsupported", controller_busy: "backend.controllerBusy" })[code] || ""
   }
   // Safe default: connect is false until handshake/snapshot explicitly confirms it
+  property bool superStrictMode: false
   property string superStrictState: "off"
   property var capabilities: ({ connect: false, killSwitch: false, dnsLockdown: false, superStrict: false })
 
@@ -709,6 +710,7 @@ Item {
     root.busy = norm.busy
     root.errorCode = norm.errorCode || ""
     root.capabilities = norm.capabilities
+    root.superStrictMode = norm.superStrictMode
     root.superStrictState = norm.superStrictState
     root.unavailableReason = norm.unavailableReason
     root.unavailableReasonCode = norm.unavailableReasonCode || null

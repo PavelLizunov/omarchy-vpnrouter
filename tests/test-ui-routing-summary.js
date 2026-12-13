@@ -23,6 +23,19 @@ I18n.setLocale('ru');
 assert.equal(root.summaryText(), 'Chromium идёт через VPN. Остальные — напрямую.');
 for (const locale of ['en', 'ru']) {
   I18n.setLocale(locale);root.service.effectiveLocale = locale;
+  for (const [state, reported, label] of [
+    ['disconnected', 'network_blocked', 'Blocked'],
+    ['connected', 'protected', 'Protected'],
+    ['disconnected', 'protected', 'Unverified'],
+    ['unavailable', 'unverified', 'Unverified']
+  ]) {
+    Object.assign(root.service, Model.normalizeSnapshot({state, superStrictMode: true,
+      superStrictState: reported, capabilities: {superStrict: true}}));
+    assert.equal(Model.strictStatusKey(root.service), 'settings.superStrict' + label);
+    assert.equal(root.summaryText(), I18n.t('settings.superStrictHint'));
+  }
+  Object.assign(root.service, Model.normalizeSnapshot({state: 'disconnected', superStrictMode: false}));
+  assert.equal(Model.strictStatusKey(root.service), '');
   const oracle = new Intl.PluralRules(locale);
   for (let n = 0; n <= 10000; n++) assert.equal(I18n.cardinalCategory(n, locale), oracle.select(n), `${locale}: ${n}`);
   for (const n of [null, undefined, NaN, -1, 1.5, '1', Infinity]) assert.equal(I18n.cardinalCategory(n, locale), null);

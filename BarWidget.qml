@@ -61,8 +61,8 @@ Ui.BarWidget {
   readonly property string visualState: effectiveService && effectiveService.backendMissing ? "missing" : isStarting ? "starting" : !effectiveService || vpnState === "unavailable" ? "unavailable" : isError ? "error" : vpnState === "connecting" || vpnState === "disconnecting" ? "connecting" : isConnected ? "connected" : "disconnected"
   // The penguin mark stays monochrome like the neighbouring bar glyphs; the
   // tile fill shows the routing mode and a badge marks a problem.
-  readonly property string markFill: isConnected ? (effectiveService && effectiveService.routingMode === "full" ? "full" : "split") : "off"
-  readonly property bool markBadge: visualState === "error" || visualState === "unavailable" || visualState === "missing"
+  readonly property string markFill: isConnected ? (effectiveService && (effectiveService.superStrictMode || effectiveService.routingMode === "full") ? "full" : "split") : "off"
+  readonly property bool markBadge: Model.strictStatusKey(effectiveService) === "settings.superStrictUnverified" || visualState === "error" || visualState === "unavailable" || visualState === "missing"
   readonly property color preferredInk: Commons.Color.bar.text
 
   readonly property color barSurface: root.bar && root.bar.background !== undefined ? root.bar.background : Commons.Color.bar.background
@@ -72,6 +72,8 @@ Ui.BarWidget {
     var _ = i18nRevision
     var label = visualState === "missing" ? root.tr("backend.notInstalled") : visualState === "starting" ? root.tr("backend.starting") : root.tr("state." + vpnState)
     var title = root.tr("bar.state", [label])
+    var strict = Model.strictStatusKey(effectiveService)
+    if (strict) title += "\n" + root.tr("settings.superStrict") + " · " + root.tr(strict)
     var server = activeServerName || (activeServerItem ? activeServerItem.name : "")
     if (server) title += "\n" + root.tr("bar.server", [server])
     if (showLatencySetting && isConnected && typeof serverLatency === "number" && isFinite(serverLatency) && serverLatency >= 0) title += " · " + Model.formatLatency(serverLatency, ({ t: root.tr }))

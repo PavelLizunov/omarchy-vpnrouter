@@ -17,6 +17,7 @@ Column {
   }
   function summaryText() {
     var _ = i18nRevision
+    if (Model.strictStatusKey(root.service)) return root.tr("settings.superStrictHint")
     if (root.value === "full") return root.tr("home.allTraffic")
     if (!root.service || !root.service.appsLoaded) return root.tr("home.appsLoading")
     if (!root.names.length) return root.tr(root.exclude ? "home.appsEmptyExclude" : "home.appsEmpty")
@@ -40,6 +41,7 @@ Column {
   }
   Choice {
     id: segments
+    visible: !Model.strictStatusKey(root.service)
     objectName: "vpnHomeRoutingChoice"
     width: parent.width
 
@@ -57,7 +59,7 @@ Column {
     textFormat: Text.PlainText
     text: root.summaryText()
     // The full selected list remains available in Applications.
-    maximumLineCount: 2
+    maximumLineCount: Model.strictStatusKey(root.service) ? 8 : 2
     elide: Text.ElideRight
     wrapMode: Text.WordWrap
     color: Commons.Color.popups.text

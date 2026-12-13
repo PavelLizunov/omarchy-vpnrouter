@@ -2,12 +2,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Commons as Commons
 import "../lib/Focus.js" as Focus
+import "../lib/Model.js" as Model
 import "../lib/I18n.js" as I18n
 
 Column {
   id: root
   property var service: null
   property int i18nRevision: service ? service.i18nRevision : 0
+  readonly property bool strict: !!Model.strictStatusKey(service)
   readonly property string routingMode: service ? service.routingMode : "split"
   readonly property string routingAppsMode: service ? service.routingAppsMode : "include"
   spacing: Commons.Style.space(8)
@@ -20,14 +22,25 @@ Column {
   Text {
     width: parent.width
     textFormat: Text.PlainText
-    text: root.tr("apps.routingMode")
+    text: root.tr(root.strict ? "settings.superStrict" : "apps.routingMode")
     color: Commons.Color.popups.text
     font.family: Commons.Style.font.family
     font.pixelSize: Commons.Style.font.title
   }
+  Text {
+    width: parent.width
+    visible: root.strict
+    textFormat: Text.PlainText
+    wrapMode: Text.WordWrap
+    text: root.tr("settings.superStrictHint")
+    color: Commons.Color.popups.text
+    font.family: Commons.Style.font.family
+    font.pixelSize: Commons.Style.font.bodySmall
+  }
   Choice {
-      width: parent.width
+    width: parent.width
     id: routingChoice
+    visible: !root.strict
     objectName: "vpnRoutingChoice"
     label: root.tr("apps.routingMode")
     value: root.routingMode
@@ -40,7 +53,7 @@ Column {
     }
   }
   Text {
-    visible: root.routingMode === "split"
+    visible: !root.strict && root.routingMode === "split"
     width: parent.width
     textFormat: Text.PlainText
     text: root.tr("apps.appsMode")
@@ -53,7 +66,7 @@ Column {
     id: appRuleChoice
     objectName: "vpnAppRuleChoice"
     label: root.tr("apps.appsMode")
-    visible: root.routingMode === "split"
+    visible: !root.strict && root.routingMode === "split"
     value: root.routingAppsMode
     options: [{value: "include", label: root.tr("apps.appsMode.include")},
               {value: "exclude", label: root.tr("apps.appsMode.exclude")}]

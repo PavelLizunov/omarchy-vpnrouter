@@ -15,3 +15,9 @@ The GitHub artifact digest, the sidecar SHA256, the source commit and the embedd
 Use the Standard package at 4c641c6e after all 11 checks passed. It carries the complete firewall dependencies in the manifest and uses the same Linux guard. Verify provenance, byte integrity, installed dependency parity, version ordering and the backend and service tests. Keep local installation opt-in.
 
 Verified the artifact SHA256 against run 49049819471, the package sidecar and embedded manifest, the source SHA, all declared Arch dependencies against .PKGINFO, and the complete package inventory including helper file permissions and contents. The r169 package sorts after r167 and matches the verified artifact byte for byte. Node backend, version and service checks passed. No workstation installation or live VPN connection.
+
+## Effective routing display
+
+The review found that the bar and home widgets described saved split exclusions and direct access during a strict block. Derive the current protection message from the normalized snapshot, surface verification failures, hide ineffective choices and preserve stored settings. Remove the legacy strict-route switch that Core forces off. Test blocked, unverified, protected and ordinary states in both locales. Keep the r169 Linux package because the desktop bootstrap and first-hop changes target other platforms.
+
+Passed the routing-summary, service, model, translation, forms, contract, backend and version checks. The isolated renderer passed ten combinations of settings, routing, footer, states and keyboard focus in Russian and English. The new test observes the hidden selector using a retained reference. The host motion check supports both the current hyprctlProc and legacy animationsProc. No live shell or host networking changes.
