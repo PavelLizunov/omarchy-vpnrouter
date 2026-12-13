@@ -130,11 +130,11 @@ Reconnecting the VPN still requires an explicit Connect action.
 - Omarchy Quattro shell with Quickshell
 - `iproute2` (`ip` utility)
 - Python 3 (required for setup lifecycle operations; no weak `jq` fallback)
-- *Firewall route filtering status:* `killSwitch` and `DNS lockdown` route filtering via firewall are pending a dedicated privileged broker (`capabilities.killSwitch: false`, `capabilities.dnsLockdown: false`).
+- The packaged Super-strict mode requires nftables, systemd, sudo and membership in `wheel`. The package grants passwordless access only to the fixed firewall helper with no arguments. It accepts a limited set of requests and owns the VPNRouter filter tables. The separate `killSwitch` and `dnsLockdown` capabilities remain false.
 
 ### Backend requirements
 
-The Arch `vpnrouter-headless` package supplies `/usr/lib/vpnrouter-headless/VPNRouter.Headless` and its .NET dependencies. Its runtime is `/usr/lib/vpnrouter-headless/runtime/sing-box`; the package install hook applies file capabilities. The backend verifies runtime ownership, permissions and capabilities before allowing connect. A plugin-local publish directory alone does not provision that system runtime. Kill switch and DNS lockdown remain unavailable on Linux.
+The Arch `vpnrouter-headless` package supplies `/usr/lib/vpnrouter-headless/VPNRouter.Headless` and its .NET dependencies. Its runtime is `/usr/lib/vpnrouter-headless/runtime/sing-box`; the package install hook applies file capabilities. The backend verifies runtime ownership, permissions and capabilities before allowing connect. A plugin-local publish directory alone does not provision that system runtime. See [Super-strict mode](../README.md#super-strict-mode) for firewall behavior.
 
 ---
 
@@ -244,6 +244,8 @@ Before updating, ensure any active backend process has been stopped. Then re-run
 Setup verifies no active backend is running, stages in a sibling temp folder, tests protocol framing, backs up the old `bin/backend/`, renames the new payload into place, and validates the plugin structure post-install (rolling back on failure). User configuration in `~/.config/vpnrouter` is preserved.
 
 ### Removing the plugin and stopping the backend
+
+Turn off Super-strict mode and save the settings first. Removing the panel alone leaves the network block in place. If the panel is unavailable, an administrator can release the block with `sudo /usr/lib/vpnrouter/super-strict --remove`. The service restores protection on startup while the preference is still enabled.
 
 Disconnect in the panel and wait for **Disconnected**. Disable the plugin to
 stop managed retries and detach its relay:
@@ -417,7 +419,7 @@ the unit if it should remain stopped.
 A second controller receives `controller_busy`. Socket errors never trigger
 stdio fallback when the installed unit exists. Without the unit, or with a
 plugin-local payload, stdio behavior remains unchanged. A failed service has bounded systemd restart, with a fresh disconnected session.
-No kill-switch, lingering or automatic VPN reconnect is added. Package upgrades
+Super-strict mode keeps the firewall active during restarts. Reconnect manually. Package upgrades
 stop active services before replacing files, then restore the control service
 disconnected. A visible connected panel refreshes counters every two seconds;
 closed panels do not poll. See the

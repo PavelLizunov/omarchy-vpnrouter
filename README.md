@@ -104,9 +104,21 @@ Verify are separate actions; a missing latency value does not mean offline.
 See the [guide](docs/guide.md) for shortcuts, preferences, setup, updates,
 removal and tests, and [architecture](plans/implementation.md) for ownership.
 
+## Super-strict mode
+
+In network settings, enable **Super-strict mode** and save the settings. This
+requires the bundled Arch package and membership in `wheel`. The firewall
+covers the whole host, including traffic over network bridges. Enabling it
+can interrupt remote access to the computer.
+
+Without a tunnel the network stays blocked across service stops and reboots.
+LAN access is closed. App exclusions, country bypass and `direct` rules are
+saved and resume when you disable the mode. Block rules remain in force.
+The system helper uses encrypted Cloudflare DNS to resolve VPN server names.
+
 ## Limits
 
-Linux kill switch and DNS lockdown are unavailable. DNS controls describe saved
+The separate Linux kill switch and DNS lockdown controls are unavailable. DNS controls describe saved
 configuration, not active kernel state. Search covers loaded pages; lists load
 100 rows at a time. Backend diagnostic prose can remain in its original language.
 
@@ -116,7 +128,7 @@ or full feature parity. See [current status](plans/current-status.md) for open l
 
 ## Remove
 
-Disconnect the VPN, then remove the plugin:
+Turn off Super-strict mode and save the settings. Then disconnect the VPN and remove the plugin.
 
 ```bash
 omarchy plugin remove io.github.pavellizunov.vpnrouter

@@ -67,7 +67,7 @@ Rectangle {
     for(var i=0;i<children.length;i++) all(children[i],predicate,list)
     return list
   }
-  function snapshot() { return {state:fixture.stateName,busy:fixture.serverBusy,telemetry:fixture.sessionTelemetry,revision:"fixture",activeServer:(fixture.servers.find(function(x){return x.id===fixture.selectedServer}) || {name:fixture.selectedServer}).name,routingMode:fixture.route,routingAppsMode:fixture.appRule,configMode:"generated",capabilities:{connect:true}} }
+  function snapshot() { return {state:fixture.stateName,busy:fixture.serverBusy,telemetry:fixture.sessionTelemetry,revision:"fixture",activeServer:(fixture.servers.find(function(x){return x.id===fixture.selectedServer}) || {name:fixture.selectedServer}).name,routingMode:fixture.route,routingAppsMode:fixture.appRule,configMode:"generated",superStrictMode:fixture.savedSettings.superStrictMode===true,superStrictState:"network_blocked",capabilities:{connect:true,superStrict:true}} }
   function complete(request, forcedError) {
     var method=request.method, p=request.params, result=fixture.snapshot(), error=null
     if (forcedError) error={code:"invalid_argument",message:"Fixture rejected input"}
@@ -96,7 +96,7 @@ Rectangle {
       case "rules.import": fixture.rulesText="DOMAIN,imported.invalid,proxy";break
       case "rules.export": result={text:p.format==="csv"?"domain,example.invalid,proxy":'{"rules":[]}'};break
       case "settings.get": result=fixture.savedSettings;break
-      case "settings.set": fixture.savedSettings=Object.assign({},fixture.savedSettings,p.values);break
+      case "settings.set": fixture.savedSettings=Object.assign({},fixture.savedSettings,p.values);result=fixture.snapshot();break
       case "custom.list": result={items:fixture.configs.map(function(x){return Object.assign({},x,{selected:x.id===fixture.selectedCustom})})};break
       case "custom.import": fixture.configs=fixture.configs.concat([{id:"imported",name:p.name}]);break
       case "custom.select": fixture.selectedCustom=p.id;break
@@ -285,6 +285,12 @@ Rectangle {
       fixture.holdMethod="settings.set";activate(button(p,"settings.save"));expect(p.pending);fixture.release(false);wait(45)
       equal(fixture.savedSettings.mtu,1400);expect(fixture.savedSettings.ipv6Enabled);equal(fixture.savedSettings.routeExcludeAddress.length,2);equal(cidr.text,"10.0.0.0/8\n2001:db8::/32");visibleNotice("settings.saved")
       activate(editable[0],Qt.Key_Space);expect(!p.ipv6Val);activate(button(p,"settings.revert"));expect(p.ipv6Val && editable[0].checked,"Revert uses newly saved values")
+      var strict=byName("vpnSuperStrictToggle")
+      activate(strict,Qt.Key_Space);expect(strict.checked);expect(!fixture.savedSettings.superStrictMode)
+      activate(button(p,"settings.save"));wait(45);expect(fixture.savedSettings.superStrictMode)
+      expect(strict.description.indexOf(backend.tr("settings.superStrictBlocked"))>=0)
+      activate(strict,Qt.Key_Space);activate(button(p,"settings.save"));wait(45)
+      equal(fixture.savedSettings.superStrictMode,false);equal(fixture.savedSettings.routeExcludeAddress.length,2)
       console.log("QML_PASS settings real-typing invalid-mtu cidr-no-loss backend-rejection all-editable-toggles revert bindings pending saved ipv6-cidr")
     }
     function routing() {
