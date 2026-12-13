@@ -20,6 +20,7 @@ Column {
     return root.service && typeof root.service.tr === "function" ? root.service.tr(key, args) : I18n.t(key, args)
   }
   readonly property bool motionEnabled: !Commons.Style.reduceMotion
+  readonly property string strictKey: Model.strictStatusKey(service)
   readonly property bool connected: !!service && service.isConnected
   readonly property bool busy: !!service && (service.isConnecting || service.isDisconnecting || service.activeOperation === "connect" || service.activeOperation === "disconnect")
   readonly property bool operationBusy: !!service && service.busy
@@ -134,7 +135,7 @@ Column {
     objectName: "vpnStateTitle"
     width: parent.width
     textFormat: Text.PlainText
-    text: root.initializing || root.recovering ? root.tr("backend.starting") : root.failed ? root.tr("home.error") : root.needsSetup ? root.tr("home.addConfig") : root.service && root.service.state === "disconnected" ? root.tr("home.disconnected") : root.tr("state." + (root.service ? root.service.state : "unavailable"))
+    text: root.initializing || root.recovering ? root.tr("backend.starting") : root.failed ? root.tr("home.error") : root.strictKey ? root.tr("settings.superStrict") : root.needsSetup ? root.tr("home.addConfig") : root.service && root.service.state === "disconnected" ? root.tr("home.disconnected") : root.tr("state." + (root.service ? root.service.state : "unavailable"))
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.WordWrap
     color: Commons.Color.popups.text
@@ -145,7 +146,7 @@ Column {
   Text {
     width: parent.width
     textFormat: Text.PlainText
-    text: root.busy ? root.tr(root.service.isDisconnecting || root.service.activeOperation === "disconnect" ? "home.disconnecting" : "home.connecting") : root.connected ? root.tr("home.active") : root.needsSetup ? root.tr("home.addHint") : (root.longError ? root.tr("error.generic") : root.availability) || root.tr(root.failed ? "error.generic" : "home.direct")
+    text: root.busy ? root.tr(root.service.isDisconnecting || root.service.activeOperation === "disconnect" ? "home.disconnecting" : "home.connecting") : root.strictKey ? root.tr(root.strictKey) : root.connected ? root.tr("home.active") : root.needsSetup ? root.tr("home.addHint") : (root.longError ? root.tr("error.generic") : root.availability) || root.tr(root.failed ? "error.generic" : "home.direct")
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.WordWrap
     color: Commons.Color.popups.text

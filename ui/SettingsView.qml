@@ -255,14 +255,8 @@ Item {
 
         Toggle {
           width: parent.width
-          label: root.tr("settings.strictRoute")
-          checked: root.strictRouteVal
-          onToggled: function(val) { root.strictRouteVal = val }
-        }
-
-        Toggle {
-          width: parent.width
           label: root.tr("settings.strictDns")
+          enabled: !root.superStrictVal
           checked: root.strictDnsVal
           onToggled: function(val) { root.strictDnsVal = val }
         }
@@ -271,6 +265,7 @@ Item {
           width: parent.width
           label: root.tr("settings.bypassRu")
           description: root.tr("settings.bypassRuDesc")
+          enabled: !root.superStrictVal
           checked: root.bypassRuVal
           onToggled: function(val) { root.bypassRuVal = val }
         }
@@ -286,7 +281,7 @@ Item {
           width: parent.width
           label: root.tr("settings.dnsLeak")
           description: root.tr("settings.dnsLeakDesc") + (!root.hasDnsLockdownCap ? "\n" + root.tr("settings.dnsLeakUnsupported") : "")
-          enabled: root.hasDnsLockdownCap
+          enabled: root.hasDnsLockdownCap && !root.superStrictVal
           checked: root.hasDnsLockdownCap && root.dnsLeakVal
           onToggled: function(val) {
             if (root.hasDnsLockdownCap) {
@@ -311,6 +306,7 @@ Item {
           Text {
             textFormat: Text.PlainText
             width: parent.width
+            visible: !root.superStrictVal
             text: root.tr("settings.dnsModeValue", [root.dnsModeText])
             color: Commons.Color.popups.text
             font.family: Commons.Style.font.family
@@ -320,7 +316,7 @@ Item {
 
           // Read-only custom DNS note or forced StrictDns / Full tunnel explanation
           Ui.BorderSurface {
-            visible: root.isCustomMode || root.strictDnsVal || (root.service && root.service.routingMode === "full")
+            visible: root.superStrictVal || root.isCustomMode || root.strictDnsVal || (root.service && root.service.routingMode === "full")
             width: parent.width
             height: explanationRow.implicitHeight + Commons.Style.space(12)
             radius: Commons.Style.cornerRadius
@@ -358,7 +354,7 @@ Item {
           // Descriptive caption for the selected mode when not forced
           Text {
             textFormat: Text.PlainText
-            visible: !root.isCustomMode && !root.strictDnsVal && !(root.service && root.service.routingMode === "full") && root.dnsExplanationText.length > 0
+            visible: !root.superStrictVal && !root.isCustomMode && !root.strictDnsVal && !(root.service && root.service.routingMode === "full") && root.dnsExplanationText.length > 0
             width: parent.width
             wrapMode: Text.Wrap
             color: Commons.Color.popups.text
@@ -383,6 +379,7 @@ Item {
 
           Editor {
             id: cidrEdit
+            enabled: !root.superStrictVal
             objectName: "vpnSettingsCidrs"
             width: parent.width
             height: Commons.Style.space(90)

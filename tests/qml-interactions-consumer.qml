@@ -276,7 +276,7 @@ Rectangle {
       fill(mtu,"1400");fill(cidr,"bad subnet");fixture.holdMethod="settings.set";keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending);fixture.release(true);wait(45);handledFailure(p,"settings.invalid");equal(cidr.text,"bad subnet");equal(fixture.lastParams.values.routeExcludeAddress[0],"bad subnet","No silently discarded CIDR")
       var toggles=fixture.all(p,function(x){return x.toggled!==undefined && x.label!==undefined},[])
       var editable=toggles.filter(function(x){return x.enabled})
-      for(var i=0;i<editable.length;i++) activate(editable[i],Qt.Key_Space)
+      for(var i=editable.length-1;i>=0;i--) activate(editable[i],Qt.Key_Space)
       expect(toggles.filter(function(x){return !x.enabled}).length>=2)
       activate(button(p,"settings.revert"));equal(mtu.text,"1420");equal(cidr.text,"192.168.0.0/16");expect(!p.ipv6Val && !p.strictDnsVal)
       expect(editable[0].checked===false,"Toggle binding survives edit/revert")
@@ -289,6 +289,9 @@ Rectangle {
       activate(strict,Qt.Key_Space);expect(strict.checked);expect(!fixture.savedSettings.superStrictMode)
       activate(button(p,"settings.save"));wait(45);expect(fixture.savedSettings.superStrictMode)
       expect(strict.description.indexOf(backend.tr("settings.superStrictBlocked"))>=0)
+      expect(!cidr.enabled)
+      expect(backend.superStrictMode)
+      equal(backend.superStrictState,"network_blocked")
       activate(strict,Qt.Key_Space);activate(button(p,"settings.save"));wait(45)
       equal(fixture.savedSettings.superStrictMode,false);equal(fixture.savedSettings.routeExcludeAddress.length,2)
       console.log("QML_PASS settings real-typing invalid-mtu cidr-no-loss backend-rejection all-editable-toggles revert bindings pending saved ipv6-cidr")
@@ -301,6 +304,12 @@ Rectangle {
       choice=byName("vpnAppRuleChoice");choice.forceActiveFocus();keyClick(Qt.Key_Right);keyClick(Qt.Key_Return);wait(35);equal(backend.routingAppsMode,"exclude")
       keyClick(Qt.Key_Left);keyClick(Qt.Key_Space);wait(35);equal(backend.routingAppsMode,"include")
       consumer.setDisplayMode("simple");wait(40)
+      var ordinaryChoice=byName("vpnHomeRoutingChoice")
+      backend.applySnapshot(Object.assign({},fixture.snapshot(),{superStrictMode:true}));wait(20)
+      equal(byName("vpnStateTitle").text,backend.tr("settings.superStrict"))
+      equal(byName("vpnRoutingSummary").text,backend.tr("settings.superStrictHint"))
+      expect(!ordinaryChoice.visible)
+      backend.applySnapshot(fixture.snapshot());wait(20)
       choice=byName("vpnHomeRoutingChoice");choice.forceActiveFocus();keyClick(Qt.Key_Right);keyClick(Qt.Key_Return);wait(35);equal(backend.routingMode,"full")
       expect(fixture.find(byName("vpnHomeRoutingChoice"),function(x){return x.objectName==="vpnChoice-full"}).selected,"Full pill selected")
       equal(byName("vpnRoutingSummary").text,backend.tr("home.allTraffic"))
@@ -670,7 +679,7 @@ Rectangle {
       // Startup FileViews schedule one delayed Hyprland token refresh. Let that
       // read finish before testing the user's later reduced-motion preference.
       wait(250)
-      tryVerify(function() {return !Commons.Style.refreshTimer.running && !Commons.Style.animationsProc.running},2000,"Host motion startup settled")
+      tryVerify(function() {return !Commons.Style.refreshTimer.running && !(Commons.Style.hyprctlProc || Commons.Style.animationsProc).running},2000,"Host motion startup settled")
       Commons.Style.reduceMotion=true;wait(25);expect(!hero.motionEnabled,"Hero sees host reducedMotion="+Commons.Style.reduceMotion);start=arc.rotation;wait(130);equal(arc.rotation,start,"Reduced motion stops rotation")
       Commons.Style.reduceMotion=false
       backend.activeOperation="";backend.busy=false;backend.state="disconnected";backend.capabilities={connect:true}
