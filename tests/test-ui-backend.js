@@ -275,6 +275,10 @@ assert.strictEqual(root.connect(),null,'A quick bar double click cannot duplicat
 root.backendExited(1);
 root.fakeBackend={write(text) {written.push(JSON.parse(text));}};ctx.backendProc.running=true;
 root.disconnect();assert.strictEqual(root.disconnect(),null,'A pending urgent disconnect is not duplicated');
+assert.strictEqual(root.connectionPending(),true,'A disconnected event may arrive before the urgent response');
+assert.strictEqual(root.connect(),null);
+reply(snapshot);
+assert.strictEqual(root.connectionPending(),false,'The urgent response releases the controls');
 root.backendExited(1);
 console.log('PASS: quick bar controls ignore duplicate lifecycle requests (fake transport only)');
 

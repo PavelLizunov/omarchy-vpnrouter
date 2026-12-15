@@ -33,3 +33,10 @@ The dedicated test VM could not start within the pool's RAM budget. Targeted
 offscreen Qt checks used inert data, including pointer and keyboard actions,
 short panels, unsuccessful probes, recovery and reopening in English and
 Russian. The local Node backend and translation checks also passed.
+
+During the first installed transition, the service could announce disconnected
+before replying to the urgent request. Both actions looked enabled even though
+the service would drop a click until the reply. Reproduce that ordering in
+the Qt fixture, keep both buttons disabled until the acknowledgement, then
+test a real click immediately after it becomes available. The previous route
+was restored and the active connection remained usable.

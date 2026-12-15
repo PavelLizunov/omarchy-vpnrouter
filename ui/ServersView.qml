@@ -103,7 +103,7 @@ Item {
           objectName: "vpnServerAutoSelect"
           visible: root.autoSelectAvailable
           enabled: visible && root.service.serversLoaded && root.service.servers.length > 0 &&
-            !root.service.activeOperation && !root.service.busy && !root.service.transportStalled && !root.service.unconfirmedTunnel
+            !root.service.activeOperation && !root.service.busy && !root.service.controlPending && !root.service.transportStalled && !root.service.unconfirmedTunnel
           busy: root.autoSelecting
           text: root.tr(root.autoSelecting ? "servers.autoSelecting" : "servers.autoSelect")
           onClicked: {

@@ -30,7 +30,7 @@ Column {
   readonly property bool checking: !!service && !!service.selectingServer && !service.isConnecting && !service.isDisconnecting
   readonly property bool switching: checking && !!service.activeProgress && service.activeProgress.stage === "auto_apply"
   readonly property bool autoFailed: !!service && service.lastErrorMethod === "servers.autoConnect" && !!service.lastError
-  readonly property bool operationBusy: !!service && service.busy
+  readonly property bool operationBusy: !!service && (service.busy || !!service.controlPending)
   readonly property bool recovering: !!service && service.lastErrorKey === "backend.retrying"
   readonly property bool initializing: Model.backendStarting(service)
   readonly property bool missing: !service || service.backendMissing || (service.state === "unavailable" && !initializing)

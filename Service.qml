@@ -175,6 +175,9 @@ Item {
   readonly property bool isConnected: state === "connected"
   readonly property bool isConnecting: state === "connecting"
   readonly property bool isDisconnecting: state === "disconnecting"
+  // The service can announce a final state just before the matching
+  // disconnect/cancel reply arrives. Do not advertise a click we would drop.
+  readonly property bool controlPending: root._pendingUrgentCount > 0
   readonly property bool isError: state === "error" || errorCode !== ""
   readonly property bool isUnavailable: state === "unavailable"
   readonly property bool unconfirmedTunnel: state === "error" && capabilities.disconnect === true
@@ -1044,10 +1047,8 @@ Item {
   }
 
   function connectionPending() {
-    if (root.queuedConnection || ["connect", "servers.autoSelect", "servers.autoConnect"].indexOf(root.activeOperation) >= 0) return true
-    for (var id in root._pendingCallbacks)
-      if (root._pendingCallbacks[id].method === "disconnect") return true
-    return false
+    return root._pendingUrgentCount > 0 || !!root.queuedConnection ||
+      ["connect", "servers.autoSelect", "servers.autoConnect"].indexOf(root.activeOperation) >= 0
   }
 
   function clearSelectionError() {
