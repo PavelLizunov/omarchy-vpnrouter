@@ -407,7 +407,7 @@ console.log('PASS: eight backend error codes use EN/RU catalogs through split wi
 
 // Every public request wrapper must finalize a wire error once and permit retry.
 const requestActions = [
-  ['refreshSnapshot',[]], ['connect',[]], ['disconnect',[]], ['cancel',['fixture-target']],
+  ['refreshSnapshot',[]], ['connect',[]], ['autoConnect',[]], ['disconnect',[]], ['cancel',['fixture-target']],
   ['listServers',[0,100]], ['selectServer',['probe']], ['autoSelectServer',[]], ['importServers',['fixture']],
   ['removeServer',['probe']], ['testServer',['probe']], ['verifyServer',['probe']],
   ['listSubscriptions',[0,100]], ['addSubscription',['Fixture','https://example.invalid/sub']],
@@ -422,6 +422,7 @@ const requestActions = [
 const exercisedMethods = new Set();
 for (const [action,args] of requestActions) {
   root.state='disconnected';root.capabilities={connect:true,serverAutoSelect:true};root.configMode='custom';root.activeServer='Fixture';
+  if (action==='autoConnect') {root.capabilities.serverAutoConnect=true;root.configMode='subscribe';}
   root.clearLastError();
   let successes=0, failures=0, notices=0;
   root.errorNotice=()=>{notices++;};
@@ -433,7 +434,7 @@ for (const [action,args] of requestActions) {
   assert.strictEqual(successes,0,`${action}: error cannot enter success handler`);
   assert.strictEqual(failures,action==='cancel'?0:1,`${action}: error callback runs once`);
   assert.strictEqual(notices,1,`${action}: one error signal`);
-  const recoveryRead = action==='connect' || action==='disconnect';
+  const recoveryRead = action==='connect' || action==='disconnect' || action==='autoConnect';
   if (recoveryRead) {
     assert.strictEqual(written.at(-1).method,'snapshot',`${action}: one recovery read`);
     reply(snapshot);
@@ -668,3 +669,83 @@ console.log('PASS: Cancel after reattach uses global urgent disconnect');
   assert.strictEqual(root.capabilities.serverAutoSelect, false);
 }
 console.log('PASS: Auto-select capability, dispatch revision, duplicate guard, localized failure and exact-row refresh');
+
+{
+  const ready = {...snapshot, activeServer:'Original', configMode:'subscribe',
+    capabilities:{connect:true, serverAutoSelect:true, serverAutoConnect:true}};
+  const connected = {...ready,state:'connected',revision:'winner',activeServer:'Verified',busy:true,
+    capabilities:{...ready.capabilities,connect:false,disconnect:true}};
+  root.clearLastError();
+  for (const unavailable of [snapshot, {...ready,configMode:'custom'}, {...ready,superStrictMode:true},
+    {...ready,state:'disconnecting'}, {...ready,capabilities:{...ready.capabilities,serverAutoConnect:'true'}}]) {
+    root.applySnapshot(unavailable);
+    assert.strictEqual(root.autoConnect(),null);
+  }
+  root.applySnapshot(ready);
+  const readId = root.refreshSnapshot();
+  const pending = root.autoConnect();
+  assert(pending && pending!==readId);
+  assert.strictEqual(root.autoConnect(),null);
+  assert.strictEqual(root.connect(),null);
+  root.cancel();
+  assert.strictEqual(written.at(-1).id,readId,'Cancel cannot target a panel read');
+  reply(ready);
+  assert.strictEqual(root.activeRequestId,'');
+  assert.strictEqual(root.queuedConnection,null);
+
+  const first=root.autoConnect();
+  assert.strictEqual(written.at(-1).method,'servers.autoConnect');
+  assert.deepStrictEqual(written.at(-1).params,{revision:ready.revision});
+  assert.strictEqual(root.autoConnect(),null);
+  assert.strictEqual(root.autoSelectServer(),null);
+  assert.strictEqual(root.connect(),null);
+  root.isConnecting=true;
+  root.cancel();
+  assert.strictEqual(written.at(-1).method,'cancel');
+  assert.strictEqual(written.at(-1).params.id,first);
+  reply({cancelled:true});
+  root.isConnecting=false;
+  root.handleResponse(first,true,null,{code:'cancelled'});
+  assert.strictEqual(written.at(-1).method,'snapshot');
+  reply(ready);
+  root.handleResponse(first,false,connected,null);
+  assert.strictEqual(root.state,'disconnected','Late replies cannot resurrect a cancelled action');
+  for (const code of ['no_verified_server','connect_failed','conflict']) {
+    root.autoConnect(); reply({code},true);
+    assert.strictEqual(root.lastErrorKey,root.errorTranslationKey(code));
+    assert.strictEqual(written.at(-1).method,'snapshot');
+    reply(ready);
+    assert.strictEqual(root.activeServer,'Original');
+  }
+  for (const result of [null,ready,{...connected,activeServer:''},{...connected,errorCode:'connection_lost'}]) {
+    root.autoConnect();reply(result);
+    assert.strictEqual(root.lastErrorKey,'error.protocol');
+    assert.strictEqual(written.at(-1).method,'snapshot');
+    reply(ready);
+  }
+  const start=written.length;
+  const request=root.autoConnect();
+  root.refreshSnapshot(); // reopening Home while verification runs
+  root.handleResponse(request,false,connected,null);
+  assert.strictEqual(root.busy,false);
+  assert.strictEqual(root.activeServer,'Verified');
+  assert.strictEqual(root.state,'connected');
+  reply({...connected,busy:false});
+  reply({items:[{id:'winner',selected:true,name:'Verified'}],total:1});
+  assert.deepStrictEqual(written.slice(start).map(x=>x.method),['servers.autoConnect','snapshot','servers.list']);
+  assert.strictEqual(root.lastErrorKey,'');
+  root.autoConnect();
+  reply({code:'no_verified_server'},true);
+  reply({...connected,busy:false});
+  assert.strictEqual(root.state,'connected','Failed recheck keeps the existing tunnel');
+  assert.strictEqual(root.lastErrorKey,'servers.noVerifiedServer');
+  root.autoConnect();
+  const lost=written.at(-1).id;
+  root.checkDeadlines(root._pendingCallbacks[lost].deadline+1);
+  assert.strictEqual(root.transportStalled,true);
+  root.handleResponse(lost,false,ready,null);
+  assert.strictEqual(root.state,'connected');
+  root.backendExited(1);
+  assert.strictEqual(root.capabilities.serverAutoConnect,false);
+}
+console.log('PASS: one verified connection request, busy controls, cancellation, retry, stale replies and reopening');

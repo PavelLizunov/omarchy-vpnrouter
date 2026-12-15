@@ -20,8 +20,8 @@ Item {
   property bool pending: false
   property string noticeKey: ""
   property bool noticeError: false
-  readonly property bool autoSelectAvailable: !!service && !!service.capabilities && service.capabilities.serverAutoSelect === true
-  readonly property bool autoSelecting: !!service && service.activeOperation === "servers.autoSelect"
+  readonly property bool autoSelectAvailable: !!service && !!service.capabilities && service.capabilities.serverAutoSelect === true && !service.superStrictMode
+  readonly property bool autoSelecting: !!service && !!service.selectingServer
 
   function tr(key, args) {
     var _ = i18nRevision
@@ -97,10 +97,18 @@ Item {
           objectName: "vpnServerAutoSelect"
           visible: root.autoSelectAvailable
           enabled: visible && root.service.serversLoaded && root.service.servers.length > 0 &&
-            !root.service.activeOperation && !root.service.busy && !root.service.transportStalled
+            !root.service.activeOperation && !root.service.busy && !root.service.transportStalled && !root.service.unconfirmedTunnel
           busy: root.autoSelecting
           text: root.tr(root.autoSelecting ? "servers.autoSelecting" : "servers.autoSelect")
-          onClicked: root.service.autoSelectServer(function() { if (searchField) searchField.text = "" })
+          onClicked: {
+            root.noticeKey = ""
+            root.service.autoSelectServer(function(res) {
+              if (!searchField || !root) return
+              searchField.text = ""
+              root.noticeError = false
+              root.noticeKey = res.state === "connected" ? "servers.verifiedActive" : "servers.verifiedSelected"
+            })
+          }
         }
 
         IconButton {
@@ -108,7 +116,7 @@ Item {
           visible: root.autoSelecting
           icon: "󰅖"
           tooltipText: root.tr("action.cancel")
-          onClicked: root.service.cancel(root.service.activeRequestId)
+          onClicked: root.service.cancel(root.service.queuedConnection ? root.service.queuedConnection.id : root.service.activeRequestId)
         }
 
         Button {

@@ -262,6 +262,7 @@ Ui.Panel {
               service: root.service
               i18nRevision: root.i18nRevision
               onConnectRequested: if (root.service) root.service.connect()
+              onAutoConnectRequested: if (root.service) root.service.autoConnect()
               onDisconnectRequested: if (root.service) root.service.disconnect()
               onCancelRequested: if (root.service) root.service.cancel()
             }

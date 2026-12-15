@@ -13,6 +13,7 @@ Column {
   property int i18nRevision: service ? service.i18nRevision : 0
   property bool compact: false
   signal connectRequested()
+  signal autoConnectRequested()
   signal disconnectRequested()
   signal cancelRequested()
   function tr(key, args) {
@@ -20,8 +21,14 @@ Column {
     return root.service && typeof root.service.tr === "function" ? root.service.tr(key, args) : I18n.t(key, args)
   }
   readonly property bool motionEnabled: !Commons.Style.reduceMotion
+  readonly property string strictKey: Model.strictStatusKey(service)
   readonly property bool connected: !!service && service.isConnected
-  readonly property bool busy: !!service && (service.isConnecting || service.isDisconnecting || service.activeOperation === "connect" || service.activeOperation === "disconnect")
+  readonly property bool busy: !!service && (service.isConnecting || service.isDisconnecting || service.activeOperation === "connect" || service.activeOperation === "disconnect" || !!service.queuedConnection || !!service.selectingServer)
+  readonly property bool unconfirmed: !!service && !!service.unconfirmedTunnel
+  readonly property bool autoAvailable: !!service && !!service.capabilities && service.capabilities.serverAutoConnect === true && !service.superStrictMode && service.configMode !== "custom" && !missing && !initializing && !installAction
+  readonly property bool checking: !!service && !!service.selectingServer && !service.isConnecting && !service.isDisconnecting
+  readonly property bool switching: checking && !!service.activeProgress && service.activeProgress.stage === "auto_apply"
+  readonly property bool autoFailed: !!service && service.lastErrorMethod === "servers.autoConnect" && !!service.lastError
   readonly property bool operationBusy: !!service && service.busy
   readonly property bool recovering: !!service && service.lastErrorKey === "backend.retrying"
   readonly property bool initializing: Model.backendStarting(service)
@@ -38,7 +45,9 @@ Column {
   readonly property bool longError: availability.length > 180 || availability.indexOf("\n") !== -1
   function availabilityText() {
     var _ = root.i18nRevision
+    if (root.autoFailed) return root.service.lastErrorText || root.service.lastError
     if (root.connected) return ""
+    if (root.unconfirmed) return root.tr("home.tunnelRunning")
     if (root.installingBackend) return root.tr("backend.installing")
     if (root.service && root.service.backendInstallError) return root.tr("backend.installFailed", [root.service.backendInstallError])
     if (root.offerBackendInstall) return root.tr("backend.notInstalled") + "\n" + root.tr("backend.installPrompt")
@@ -134,7 +143,7 @@ Column {
     objectName: "vpnStateTitle"
     width: parent.width
     textFormat: Text.PlainText
-    text: root.initializing || root.recovering ? root.tr("backend.starting") : root.failed ? root.tr("home.error") : root.needsSetup ? root.tr("home.addConfig") : root.service && root.service.state === "disconnected" ? root.tr("home.disconnected") : root.tr("state." + (root.service ? root.service.state : "unavailable"))
+    text: root.initializing || root.recovering ? root.tr("backend.starting") : root.unconfirmed ? root.tr("home.unconfirmed") : root.checking && !root.connected ? root.tr("home.checkingServers") : root.failed ? root.tr("home.error") : root.strictKey ? root.tr("settings.superStrict") : root.needsSetup ? root.tr("home.addConfig") : root.service && root.service.state === "disconnected" ? root.tr("home.disconnected") : root.tr("state." + (root.service ? root.service.state : "unavailable"))
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.WordWrap
     color: Commons.Color.popups.text
@@ -143,9 +152,19 @@ Column {
     font.weight: Font.DemiBold
   }
   Text {
+    objectName: "vpnStateDetail"
     width: parent.width
     textFormat: Text.PlainText
-    text: root.busy ? root.tr(root.service.isDisconnecting || root.service.activeOperation === "disconnect" ? "home.disconnecting" : "home.connecting") : root.connected ? root.tr("home.active") : root.needsSetup ? root.tr("home.addHint") : (root.longError ? root.tr("error.generic") : root.availability) || root.tr(root.failed ? "error.generic" : "home.direct")
+    text: {
+      if (root.switching) return root.tr("home.switchingServer")
+      if (root.checking) return root.tr(root.connected ? "home.checkingServers" : "home.autoConnectHint")
+      if (root.busy) return root.tr(root.service.isDisconnecting || root.service.activeOperation === "disconnect" ? "home.disconnecting" : "home.connecting")
+      if (root.unconfirmed || root.autoFailed) return root.availability
+      if (root.strictKey) return root.tr(root.strictKey)
+      if (root.connected) return root.tr("home.active")
+      if (root.needsSetup) return root.tr("home.addHint")
+      return (root.longError ? root.tr("error.generic") : root.availability) || root.tr(root.failed ? "error.generic" : "home.direct")
+    }
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.WordWrap
     color: Commons.Color.popups.text
@@ -154,20 +173,37 @@ Column {
     lineHeight: 1.3
   }
   Item { width: 1; height: Commons.Style.space(6) }
-  Button {
-    objectName: "vpnConnect"
+  Grid {
+    id: actions
     width: parent.width
-    implicitHeight: Commons.Style.space(48)
-
-    fontSize: Commons.Style.font.title
-    icon: root.installAction ? "\u{f01da}" : "⏻" // md-download
-    text: root.installingBackend ? root.tr("home.wait") : root.offerBackendInstall ? root.tr("action.installBackend") : root.busy ? root.tr("home.wait") : root.connected ? root.tr("action.disconnect") : root.tr("action.connect")
-    variant: root.busy || root.installingBackend ? "normal" : root.connected ? "danger" : "solid"
-    enabled: root.installAction ? !root.installingBackend : !root.busy && !root.operationBusy && (root.connected || root.canConnect) && !root.needsSetup
-    onClicked: {
-      if (root.offerBackendInstall) root.service.installBundledBackend()
-      else if (root.connected) root.disconnectRequested()
-      else root.connectRequested()
+    spacing: Commons.Style.space(8)
+    columns: root.autoAvailable && manual.implicitWidth + automatic.implicitWidth + spacing <= width ? 2 : 1
+    Button {
+      id: manual
+      objectName: "vpnConnect"
+      width: actions.columns === 1 ? actions.width : Math.min(actions.width - actions.spacing - automatic.implicitWidth, Math.max(implicitWidth, Math.floor((actions.width - actions.spacing) / 2)))
+      implicitHeight: Commons.Style.space(48)
+      fontSize: root.autoAvailable ? Commons.Style.font.body : Commons.Style.font.title
+      icon: root.installAction ? "\u{f01da}" : "⏻"
+      text: root.installingBackend ? root.tr("home.wait") : root.offerBackendInstall ? root.tr("action.installBackend") : root.busy ? root.tr("home.wait") : root.connected || root.unconfirmed ? root.tr("action.disconnect") : root.tr("action.connect")
+      variant: root.busy || root.installingBackend ? "normal" : root.connected || root.unconfirmed ? "danger" : "solid"
+      enabled: root.installAction ? !root.installingBackend : !root.busy && !root.operationBusy && (root.connected || root.unconfirmed || root.canConnect) && !root.needsSetup
+      onClicked: {
+        if (root.offerBackendInstall) root.service.installBundledBackend()
+        else if (root.connected || root.unconfirmed) root.disconnectRequested()
+        else root.connectRequested()
+      }
+    }
+    Button {
+      id: automatic
+      objectName: "vpnHomeAutoConnect"
+      visible: root.autoAvailable
+      width: actions.columns === 1 ? actions.width : actions.width - actions.spacing - manual.width
+      implicitHeight: Commons.Style.space(48)
+      text: root.tr("servers.autoSelect")
+      tooltipText: root.tr(root.connected ? "home.autoSwitchHint" : "home.autoConnectHint")
+      enabled: visible && !root.busy && !root.operationBusy && !root.unconfirmed && !root.service.transportStalled && (root.connected || root.service.capabilities.connect === true)
+      onClicked: root.autoConnectRequested()
     }
   }
   Button {
@@ -181,7 +217,7 @@ Column {
   }
   Button {
     objectName: "vpnCancelOperation"
-    visible: root.busy && !!root.service && (root.service.isConnecting || !!root.service.activeOperation)
+    visible: root.busy && !!root.service && (root.service.isConnecting || !!root.service.activeOperation || !!root.service.queuedConnection)
     anchors.horizontalCenter: parent.horizontalCenter
     text: root.tr("action.cancel")
     variant: "subtle"

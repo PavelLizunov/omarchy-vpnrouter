@@ -788,6 +788,9 @@ function createSettingsViewSim(service, overrides) {
     service: service,
     mtuVal: (o.mtuVal !== undefined) ? o.mtuVal : ((service && service.settingsData) ? service.settingsData.mtu : 1420),
     ipv6Val: (o.ipv6Val !== undefined) ? o.ipv6Val : ((service && service.settingsData) ? service.settingsData.ipv6Enabled : false),
+    savedSuperStrict: service?.settingsData?.superStrictMode === true,
+    superStrictVal: service?.settingsData?.superStrictMode === true,
+    hasSuperStrictCap: service?.capabilities?.superStrict === true,
     strictRouteVal: (o.strictRouteVal !== undefined) ? o.strictRouteVal : ((service && service.settingsData) ? service.settingsData.strictRoute : false),
     strictDnsVal: (o.strictDnsVal !== undefined) ? o.strictDnsVal : ((service && service.settingsData) ? service.settingsData.strictDns : false),
     dnsModeVal: (o.dnsModeVal !== undefined) ? o.dnsModeVal : ((service && service.settingsData && service.settingsData.dnsMode !== undefined) ? service.settingsData.dnsMode : "vpn_only"),
@@ -1285,6 +1288,36 @@ function createSettingsViewSim(service, overrides) {
   assert.strictEqual(getDraft({ settingsData: { dnsMode: "smart", dnsModeOverride: "direct" } }), "direct");
   assert.strictEqual(getDraft({ settingsData: { dnsMode: "smart" } }), "smart", "Older backend response remains compatible");
   console.log("Actual QML DNS reset/readback/save and semantics mapping passed");
+}
+
+// Exercise the actual settings.get handler, QML payload and status normalization.
+{
+  const svc = createServiceSimulator();
+  const snapshot = {state: "connected", superStrictMode: true, superStrictState: "protected", capabilities: {superStrict: true}};
+  assert.strictEqual(Model.normalizeSnapshot(snapshot).superStrictState, "protected");
+  for (const change of [{state: "disconnected"}, {capabilities: {superStrict: "true"}}, {superStrictState: "unknown"}])
+    assert.strictEqual(Model.normalizeSnapshot({...snapshot, ...change}).superStrictState, "unverified");
+  assert.strictEqual(Model.normalizeSnapshot({...snapshot, superStrictState: "network_blocked"}).superStrictState, "network_blocked");
+  const saved = {mtu: 1420, bypassRussianTraffic: true, routeExcludeAddress: ["192.168.0.0/16"]};
+  svc.handleResponse(svc.getSettings(), false, saved);
+  const legacy = createSettingsViewSim(svc);
+  legacy.superStrictVal = true;
+  assert(!("superStrictMode" in legacy.buildSettingsPayload()));
+  svc.applySnapshot(snapshot);
+  const draft = createSettingsViewSim(svc);
+  draft.superStrictVal = true;
+  const payload = draft.buildSettingsPayload();
+  assert.strictEqual(payload.superStrictMode, true);
+  assert.strictEqual(payload.bypassRussianTraffic, true);
+  assert.deepStrictEqual(payload.routeExcludeAddress, saved.routeExcludeAddress);
+  assert.strictEqual(draft.dnsExplanationKey, "settings.superStrictDns");
+  svc.handleResponse(svc.getSettings(), false, {...saved, superStrictMode: true});
+  svc.applySnapshot({state: "disconnected", capabilities: {superStrict: false}});
+  const restore = createSettingsViewSim(svc);
+  assert.strictEqual(restore.superStrictVal, true);
+  assert(!("superStrictMode" in restore.buildSettingsPayload()));
+  restore.superStrictVal = false;
+  assert.strictEqual(restore.buildSettingsPayload().superStrictMode, false);
 }
 
 console.log("\nALL SERVICE & INTEGRATION TESTS PASSED!\n");

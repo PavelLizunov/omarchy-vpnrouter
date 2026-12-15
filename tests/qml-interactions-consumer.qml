@@ -19,6 +19,7 @@ Rectangle {
   property var sessionTelemetry: null
   property bool serverBusy: false
   property bool serverAutoSelectAvailable: false
+  property bool serverAutoConnectAvailable: false
   property int captureDelay: 400
   property int settleDelay: 180
   property bool reducedMotion: false
@@ -69,15 +70,18 @@ Rectangle {
     return list
   }
   function snapshot() {
-    var capabilities = {connect:true}
+    var capabilities = {connect:fixture.stateName !== "connected",superStrict:true}
     if (fixture.serverAutoSelectAvailable) capabilities.serverAutoSelect = true
-    return {state:fixture.stateName,busy:fixture.serverBusy,telemetry:fixture.sessionTelemetry,revision:"fixture",activeServer:(fixture.servers.find(function(x){return x.id===fixture.selectedServer}) || {name:fixture.selectedServer}).name,routingMode:fixture.route,routingAppsMode:fixture.appRule,configMode:"generated",capabilities:capabilities}
+    if (fixture.serverAutoConnectAvailable) capabilities.serverAutoConnect = true
+    return {state:fixture.stateName,busy:fixture.serverBusy,telemetry:fixture.sessionTelemetry,revision:"fixture",activeServer:(fixture.servers.find(function(x){return x.id===fixture.selectedServer}) || {name:fixture.selectedServer}).name,routingMode:fixture.route,routingAppsMode:fixture.appRule,configMode:"generated",superStrictMode:fixture.savedSettings.superStrictMode===true,superStrictState:"network_blocked",capabilities:capabilities}
   }
   function complete(request, forcedError) {
     var method=request.method, p=request.params, result=fixture.snapshot(), error=null
     if (forcedError) error=typeof forcedError === "object" ? forcedError : {code:"invalid_argument",message:"Fixture rejected input"}
     if (!error) switch(method) {
       case "snapshot": break
+      case "connect": fixture.stateName="connected";result=fixture.snapshot();break
+      case "servers.autoConnect": fixture.selectedServer="sub";fixture.stateName="connected";result=fixture.snapshot();break
       case "disconnect": fixture.stateName="disconnected";result=fixture.snapshot();break
       case "cancel":
         result={cancelled:!!fixture.held && fixture.held.id===p.id}
@@ -106,7 +110,7 @@ Rectangle {
       case "rules.import": fixture.rulesText="DOMAIN,imported.invalid,proxy";break
       case "rules.export": result={text:p.format==="csv"?"domain,example.invalid,proxy":'{"rules":[]}'};break
       case "settings.get": result=fixture.savedSettings;break
-      case "settings.set": fixture.savedSettings=Object.assign({},fixture.savedSettings,p.values);break
+      case "settings.set": fixture.savedSettings=Object.assign({},fixture.savedSettings,p.values);result=fixture.snapshot();break
       case "custom.list": result={items:fixture.configs.map(function(x){return Object.assign({},x,{selected:x.id===fixture.selectedCustom})})};break
       case "custom.import": fixture.configs=fixture.configs.concat([{id:"imported",name:p.name}]);break
       case "custom.select": fixture.selectedCustom=p.id;break
@@ -245,6 +249,55 @@ Rectangle {
       click(button(p,"action.import"));fill(area,"discard me");click(button(p,"action.cancel"));expect(!p.showImportBox);equal(area.text,"")
       console.log("QML_PASS servers empty rejected-text retained pending imported cancel")
     }
+    function homeAutoConnect() {
+      consumer.setDisplayMode("simple");wait(60)
+      var manual=byName("vpnConnect"),hero=byName("vpnHero")
+      expect(!fixture.find(hero,function(x){return x.visible && x.objectName==="vpnHomeAutoConnect"}),"Old service hides verified connect")
+      fixture.serverAutoConnectAvailable=true;backend.refreshSnapshot();wait(50)
+      var automatic=byName("vpnHomeAutoConnect")
+      equal(automatic.text,backend.tr("servers.autoSelect"))
+      equal(manual.text,backend.tr("action.connect"))
+      expect(manual.enabled && automatic.enabled,"Both connection actions available")
+      expect(automatic.width>=automatic.implicitWidth && manual.width>=manual.implicitWidth,"No clipped action labels")
+      expect(automatic.x>=manual.x+manual.width && automatic.y===manual.y,"Primary actions share the same row")
+      fixture.holdMethod="servers.autoConnect";click(automatic)
+      expect(!manual.enabled && !automatic.enabled && hero.busy,"Double clicks cannot start a second action")
+      equal(byName("vpnStateTitle").text,backend.tr("home.checkingServers"))
+      equal(fixture.held.params.revision,"fixture")
+      var pending=fixture.held.id
+      click(byName("vpnCancelOperation"))
+      equal(fixture.lastParams.id,pending)
+      equal(count("disconnect"),0)
+      equal(count("connect"),0)
+      expect(automatic.enabled,"Cancelled action can be retried")
+      fixture.holdMethod="servers.autoConnect";activate(automatic,Qt.Key_Space)
+      fixture.release({code:"no_verified_server",message:"Fixture"});wait(60)
+      equal(byName("vpnStateDetail").text,backend.tr("servers.noVerifiedServer"))
+      equal(fixture.selectedServer,"manual")
+      fixture.holdMethod="servers.autoConnect";click(automatic)
+      consumer.close();wait(35)
+      backend.handleEvent("state",Object.assign({},fixture.snapshot(),{state:"connecting",busy:true}))
+      fixture.release(false);wait(35);consumer.open();wait(85)
+      equal(count("connect"),0,"Home never sends a second connect")
+      equal(byName("vpnStateTitle").text,backend.tr("state.connected"))
+      equal(byName("vpnHomeServerName").text,fixture.servers[1].name)
+      equal(manual.text,backend.tr("action.disconnect"))
+      expect(automatic.enabled && manual.enabled && barStateProbe.isConnected,"Reopen retains the verified route")
+      fixture.holdMethod="servers.autoConnect";click(automatic)
+      fixture.release({code:"no_verified_server",message:"Fixture"});wait(60)
+      equal(byName("vpnStateDetail").text,backend.tr("servers.noVerifiedServer"))
+      expect(barStateProbe.isConnected && manual.enabled,"Failed recheck retains the running tunnel")
+      backend.handleEvent("state",Object.assign({},fixture.snapshot(),{state:"error",errorCode:"connection_lost",capabilities:{disconnect:true,connect:false}}));wait(30)
+      equal(byName("vpnStateTitle").text,backend.tr("home.unconfirmed"))
+      equal(manual.text,backend.tr("action.disconnect"))
+      expect(manual.enabled && !barStateProbe.isConnected,"An unconfirmed owned process remains stoppable")
+      backend.handleEvent("state",fixture.snapshot());wait(30)
+      expect(barStateProbe.isConnected,"Recovered service restores the bar")
+      click(manual);equal(count("disconnect"),1)
+      click(manual);equal(count("connect"),1)
+      expect(barStateProbe.isConnected && !hero.busy,"Manual connection works after verification")
+      console.log("QML_PASS homeAutoConnect layout manual cancel no-route reattach retained-tunnel recovery")
+    }
     function serverAutoSelect() {
       go("servers")
       var p=page("Servers")
@@ -321,7 +374,7 @@ Rectangle {
       fill(mtu,"1400");fill(cidr,"bad subnet");fixture.holdMethod="settings.set";keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending);fixture.release(true);wait(45);handledFailure(p,"settings.invalid");equal(cidr.text,"bad subnet");equal(fixture.lastParams.values.routeExcludeAddress[0],"bad subnet","No silently discarded CIDR")
       var toggles=fixture.all(p,function(x){return x.toggled!==undefined && x.label!==undefined},[])
       var editable=toggles.filter(function(x){return x.enabled})
-      for(var i=0;i<editable.length;i++) activate(editable[i],Qt.Key_Space)
+      for(var i=editable.length-1;i>=0;i--) activate(editable[i],Qt.Key_Space)
       expect(toggles.filter(function(x){return !x.enabled}).length>=2)
       activate(button(p,"settings.revert"));equal(mtu.text,"1420");equal(cidr.text,"192.168.0.0/16");expect(!p.ipv6Val && !p.strictDnsVal)
       expect(editable[0].checked===false,"Toggle binding survives edit/revert")
@@ -330,6 +383,15 @@ Rectangle {
       fixture.holdMethod="settings.set";activate(button(p,"settings.save"));expect(p.pending);fixture.release(false);wait(45)
       equal(fixture.savedSettings.mtu,1400);expect(fixture.savedSettings.ipv6Enabled);equal(fixture.savedSettings.routeExcludeAddress.length,2);equal(cidr.text,"10.0.0.0/8\n2001:db8::/32");visibleNotice("settings.saved")
       activate(editable[0],Qt.Key_Space);expect(!p.ipv6Val);activate(button(p,"settings.revert"));expect(p.ipv6Val && editable[0].checked,"Revert uses newly saved values")
+      var strict=byName("vpnSuperStrictToggle")
+      activate(strict,Qt.Key_Space);expect(strict.checked);expect(!fixture.savedSettings.superStrictMode)
+      activate(button(p,"settings.save"));wait(45);expect(fixture.savedSettings.superStrictMode)
+      expect(strict.description.indexOf(backend.tr("settings.superStrictBlocked"))>=0)
+      expect(!cidr.enabled)
+      expect(backend.superStrictMode)
+      equal(backend.superStrictState,"network_blocked")
+      activate(strict,Qt.Key_Space);activate(button(p,"settings.save"));wait(45)
+      equal(fixture.savedSettings.superStrictMode,false);equal(fixture.savedSettings.routeExcludeAddress.length,2)
       console.log("QML_PASS settings real-typing invalid-mtu cidr-no-loss backend-rejection all-editable-toggles revert bindings pending saved ipv6-cidr")
     }
     function routing() {
@@ -340,6 +402,12 @@ Rectangle {
       choice=byName("vpnAppRuleChoice");choice.forceActiveFocus();keyClick(Qt.Key_Right);keyClick(Qt.Key_Return);wait(35);equal(backend.routingAppsMode,"exclude")
       keyClick(Qt.Key_Left);keyClick(Qt.Key_Space);wait(35);equal(backend.routingAppsMode,"include")
       consumer.setDisplayMode("simple");wait(40)
+      var ordinaryChoice=byName("vpnHomeRoutingChoice")
+      backend.applySnapshot(Object.assign({},fixture.snapshot(),{superStrictMode:true}));wait(20)
+      equal(byName("vpnStateTitle").text,backend.tr("settings.superStrict"))
+      equal(byName("vpnRoutingSummary").text,backend.tr("settings.superStrictHint"))
+      expect(!ordinaryChoice.visible)
+      backend.applySnapshot(fixture.snapshot());wait(20)
       choice=byName("vpnHomeRoutingChoice");choice.forceActiveFocus();keyClick(Qt.Key_Right);keyClick(Qt.Key_Return);wait(35);equal(backend.routingMode,"full")
       expect(fixture.find(byName("vpnHomeRoutingChoice"),function(x){return x.objectName==="vpnChoice-full"}).selected,"Full pill selected")
       equal(byName("vpnRoutingSummary").text,backend.tr("home.allTraffic"))
@@ -484,6 +552,7 @@ Rectangle {
       else if(fixture.suite==="subscriptions") subscriptions()
       else if(fixture.suite==="servers") serversImport()
       else if(fixture.suite==="serverAutoSelect") serverAutoSelect()
+      else if(fixture.suite==="homeAutoConnect") homeAutoConnect()
       else if(fixture.suite==="custom") customImport()
       else if(fixture.suite==="rules") rules()
       else if(fixture.suite==="settings") settings()
@@ -710,7 +779,7 @@ Rectangle {
       // Startup FileViews schedule one delayed Hyprland token refresh. Let that
       // read finish before testing the user's later reduced-motion preference.
       wait(250)
-      tryVerify(function() {return !Commons.Style.refreshTimer.running && !Commons.Style.animationsProc.running},2000,"Host motion startup settled")
+      tryVerify(function() {return !Commons.Style.refreshTimer.running && !(Commons.Style.hyprctlProc || Commons.Style.animationsProc).running},2000,"Host motion startup settled")
       Commons.Style.reduceMotion=true;wait(25);expect(!hero.motionEnabled,"Hero sees host reducedMotion="+Commons.Style.reduceMotion);start=arc.rotation;wait(130);equal(arc.rotation,start,"Reduced motion stops rotation")
       Commons.Style.reduceMotion=false
       backend.activeOperation="";backend.busy=false;backend.state="disconnected";backend.capabilities={connect:true}

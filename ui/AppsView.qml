@@ -17,7 +17,7 @@ Item {
   property var appLibrary: null
   property int i18nRevision: service ? service.i18nRevision : 0
   property string searchQuery: ""
-  readonly property bool pending: !!root.service && !!root.service.activeOperation
+  readonly property bool pending: !!root.service && (!!root.service.activeOperation || root.service.superStrictMode === true)
 
   function tr(key, args) {
     var _ = root.i18nRevision

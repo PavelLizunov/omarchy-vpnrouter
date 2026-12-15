@@ -53,6 +53,19 @@ Item {
   // Local draft values
   property int mtuVal: (service && service.settingsData) ? service.settingsData.mtu : 1420
   property bool ipv6Val: (service && service.settingsData) ? service.settingsData.ipv6Enabled : false
+  property bool superStrictVal: savedSuperStrict
+  readonly property bool savedSuperStrict: !!(service && service.settingsData && service.settingsData.superStrictMode === true)
+  readonly property bool hasSuperStrictCap: !!(service && service.capabilities && service.capabilities.superStrict === true)
+  readonly property string superStrictDescription: {
+    var hint = root.tr("settings.superStrictHint")
+    if (!root.hasSuperStrictCap && !root.savedSuperStrict) return root.tr("settings.superStrictUnsupported")
+    if (!root.savedSuperStrict) return hint
+    var state = service ? service.superStrictState : "unverified"
+    if (state === "protected" && service.state === "connected" && root.hasSuperStrictCap)
+      return root.tr("settings.superStrictProtected") + "\n" + hint
+    if (state === "network_blocked") return root.tr("settings.superStrictBlocked") + "\n" + hint
+    return root.tr("settings.superStrictUnverified") + "\n" + hint
+  }
   property bool strictRouteVal: (service && service.settingsData) ? service.settingsData.strictRoute : false
   property bool strictDnsVal: (service && service.settingsData) ? service.settingsData.strictDns : false
   property var dnsModeVal: savedDnsMode()
@@ -81,6 +94,7 @@ Item {
   readonly property bool hasDnsLockdownCap: !!(service && service.capabilities && service.capabilities.dnsLockdown === true)
 
   readonly property string dnsExplanationText: {
+    if (root.superStrictVal) return root.tr("settings.superStrictDns")
     // Explain the editable draft, not saved backend prose or live DNS state.
     var isFull = !!(service && service.routingMode === "full")
     if (root.isCustomMode) {
@@ -111,6 +125,8 @@ Item {
     }
     // Omit unavailable protection rather than resubmitting an unsupported true
     // value or silently disabling an existing safety preference.
+    if (root.superStrictVal !== root.savedSuperStrict && (root.hasSuperStrictCap || root.savedSuperStrict))
+      payload.superStrictMode = root.superStrictVal
     if (root.hasDnsLockdownCap) payload.dnsLeakLockdown = root.dnsLeakVal
     // dnsMode is profile data on current Core. Sending it makes settings.set fail.
     return payload
@@ -122,6 +138,7 @@ Item {
     root.mtuVal = data.mtu
     mtuInput.text = String(data.mtu)
     root.ipv6Val = data.ipv6Enabled
+    root.superStrictVal = data.superStrictMode === true
     root.strictRouteVal = data.strictRoute
     root.strictDnsVal = data.strictDns
     root.bypassRuVal = data.bypassRussianTraffic
@@ -227,15 +244,19 @@ Item {
         }
 
         Toggle {
+          objectName: "vpnSuperStrictToggle"
           width: parent.width
-          label: root.tr("settings.strictRoute")
-          checked: root.strictRouteVal
-          onToggled: function(val) { root.strictRouteVal = val }
+          label: root.tr("settings.superStrict")
+          description: root.superStrictDescription
+          enabled: !root.pending && (root.hasSuperStrictCap || root.savedSuperStrict)
+          checked: root.superStrictVal
+          onToggled: function(val) { root.superStrictVal = val }
         }
 
         Toggle {
           width: parent.width
           label: root.tr("settings.strictDns")
+          enabled: !root.superStrictVal
           checked: root.strictDnsVal
           onToggled: function(val) { root.strictDnsVal = val }
         }
@@ -244,6 +265,7 @@ Item {
           width: parent.width
           label: root.tr("settings.bypassRu")
           description: root.tr("settings.bypassRuDesc")
+          enabled: !root.superStrictVal
           checked: root.bypassRuVal
           onToggled: function(val) { root.bypassRuVal = val }
         }
@@ -259,7 +281,7 @@ Item {
           width: parent.width
           label: root.tr("settings.dnsLeak")
           description: root.tr("settings.dnsLeakDesc") + (!root.hasDnsLockdownCap ? "\n" + root.tr("settings.dnsLeakUnsupported") : "")
-          enabled: root.hasDnsLockdownCap
+          enabled: root.hasDnsLockdownCap && !root.superStrictVal
           checked: root.hasDnsLockdownCap && root.dnsLeakVal
           onToggled: function(val) {
             if (root.hasDnsLockdownCap) {
@@ -284,6 +306,7 @@ Item {
           Text {
             textFormat: Text.PlainText
             width: parent.width
+            visible: !root.superStrictVal
             text: root.tr("settings.dnsModeValue", [root.dnsModeText])
             color: Commons.Color.popups.text
             font.family: Commons.Style.font.family
@@ -293,7 +316,7 @@ Item {
 
           // Read-only custom DNS note or forced StrictDns / Full tunnel explanation
           Ui.BorderSurface {
-            visible: root.isCustomMode || root.strictDnsVal || (root.service && root.service.routingMode === "full")
+            visible: root.superStrictVal || root.isCustomMode || root.strictDnsVal || (root.service && root.service.routingMode === "full")
             width: parent.width
             height: explanationRow.implicitHeight + Commons.Style.space(12)
             radius: Commons.Style.cornerRadius
@@ -331,7 +354,7 @@ Item {
           // Descriptive caption for the selected mode when not forced
           Text {
             textFormat: Text.PlainText
-            visible: !root.isCustomMode && !root.strictDnsVal && !(root.service && root.service.routingMode === "full") && root.dnsExplanationText.length > 0
+            visible: !root.superStrictVal && !root.isCustomMode && !root.strictDnsVal && !(root.service && root.service.routingMode === "full") && root.dnsExplanationText.length > 0
             width: parent.width
             wrapMode: Text.Wrap
             color: Commons.Color.popups.text
@@ -356,6 +379,7 @@ Item {
 
           Editor {
             id: cidrEdit
+            enabled: !root.superStrictVal
             objectName: "vpnSettingsCidrs"
             width: parent.width
             height: Commons.Style.space(90)
