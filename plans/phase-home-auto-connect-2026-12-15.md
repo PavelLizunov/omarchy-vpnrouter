@@ -40,3 +40,31 @@ the service would drop a click until the reply. Reproduce that ordering in
 the Qt fixture, keep both buttons disabled until the acknowledgement, then
 test a real click immediately after it becomes available. The previous route
 was restored and the active connection remained usable.
+
+## Verification
+
+On eec67254, all 18 targeted regular-panel checks and six narrow-panel checks
+passed in English and Russian. CI run 49578978891 passed. The actual Omarchy
+panel accepted one Auto-select click immediately after Disconnect completed.
+It displayed the connected state and Disconnect after 9.17 seconds. The
+saved row matched the runtime endpoint. The local proxy reached Google,
+Telegram and GitHub. The subscription and all 18 rows, eight selected apps,
+ten custom rules and shell placement survived the transition.
+
+The final bundle uses VPNRouter d0d88699 from Arch run 49583023018. Only the
+service and its provenance change after the installed panel test. An isolated
+network and PID tree exercised the package with a synthetic subscription and
+a real TUN. Auto-select skipped a dead first row, retried a failed live
+start, retained an unchanged winner and switched to a verified replacement.
+A failed switch restored the old configuration. Two unavailable rows left
+the saved data untouched. Cancellation and repeated requests preserved both
+connected and disconnected sessions. Strict DNS failover and return both
+restored the indicator. A single unavailable probe host now allows a second
+HTTPS check. Failure of both kept the owned session unconfirmed and allowed
+Disconnect. Manual stop prevented later revival.
+
+Repeated health checks no longer replace a pending retry. With the same
+three-second check interval, measured crash recovery fell from 25.3 to
+5.4 seconds. These are isolated observations, not guaranteed VPN timings.
+The original trigger for the owner's background restart remains unknown.
+The scope excludes a public version tag and independent agent review.
