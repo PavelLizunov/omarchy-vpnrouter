@@ -32,6 +32,7 @@ Rectangle {
   property string holdMethod: ""
   property var held: null
   property var lastParams: ({})
+  property string lastCancelId: ""
   property string route: "split"
   property string appRule: "include"
   property var includes: ["chromium"]
@@ -130,6 +131,7 @@ Rectangle {
     var request=JSON.parse(line)
     fixture.messages.push(request.method)
     fixture.lastParams=request.params
+    if (request.method==="cancel") fixture.lastCancelId=request.params.id
     if (fixture.holdMethod===request.method) { fixture.held=request;return }
     var fail=fixture.failNext===request.method
     if(fail) fixture.failNext=""
@@ -266,7 +268,7 @@ Rectangle {
       equal(fixture.held.params.revision,"fixture")
       var pending=fixture.held.id
       click(byName("vpnCancelOperation"))
-      equal(fixture.lastParams.id,pending)
+      equal(fixture.lastCancelId,pending)
       equal(count("disconnect"),0)
       equal(count("connect"),0)
       expect(automatic.enabled,"Cancelled action can be retried")
@@ -285,17 +287,21 @@ Rectangle {
       expect(automatic.enabled && manual.enabled && barStateProbe.isConnected,"Reopen retains the verified route")
       fixture.holdMethod="servers.autoConnect";click(automatic)
       fixture.release({code:"no_verified_server",message:"Fixture"});wait(60)
-      equal(byName("vpnStateDetail").text,backend.tr("servers.noVerifiedServer"))
+      equal(byName("vpnStateDetail").text,backend.tr("home.noSwitch"))
       expect(barStateProbe.isConnected && manual.enabled,"Failed recheck retains the running tunnel")
       backend.handleEvent("state",Object.assign({},fixture.snapshot(),{state:"error",errorCode:"connection_lost",capabilities:{disconnect:true,connect:false}}));wait(30)
       equal(byName("vpnStateTitle").text,backend.tr("home.unconfirmed"))
       equal(manual.text,backend.tr("action.disconnect"))
       expect(manual.enabled && !barStateProbe.isConnected,"An unconfirmed owned process remains stoppable")
+      equal(barStateProbe.visualState,"connecting","The bar shows recovery until the child is verified")
+      backend.handleEvent("state",Object.assign({},fixture.snapshot(),{state:"error",errorCode:"stop_failed",capabilities:{disconnect:true,connect:false}}));wait(30)
+      equal(barStateProbe.visualState,"error","A genuine stop failure is still an error")
       backend.handleEvent("state",fixture.snapshot());wait(30)
       expect(barStateProbe.isConnected,"Recovered service restores the bar")
       click(manual);equal(count("disconnect"),1)
       click(manual);equal(count("connect"),1)
       expect(barStateProbe.isConnected && !hero.busy,"Manual connection works after verification")
+      equal(byName("vpnStateDetail").text,backend.tr("home.active"),"A past check cannot shadow a later connection")
       console.log("QML_PASS homeAutoConnect layout manual cancel no-route reattach retained-tunnel recovery")
     }
     function serverAutoSelect() {
@@ -331,6 +337,7 @@ Rectangle {
       equal(backend.activeServer,fixture.servers[1].name)
       activate(byName("vpnServerRow-manual"),Qt.Key_Space)
       expect(byName("vpnServerRow-manual").current,"Manual choice remains available")
+      equal(p.noticeKey,"","A manual choice clears the previous verified result")
       console.log("QML_PASS serverAutoSelect old-snapshot pending failure-retention cancel refreshed-selection manual-selection")
     }
     function customImport() {

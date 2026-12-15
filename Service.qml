@@ -798,10 +798,19 @@ Item {
       }
     }
 
+    // A queued mutation must not silently replace the result of an automatic
+    // choice when the user switches tabs during server verification.
+    if (hasRevision && (root.queuedConnection || root.activeOperation === "servers.autoSelect" || root.activeOperation === "servers.autoConnect")) {
+      var busyError = { code: "busy", message: root.tr("error.busy"), messageKey: "error.busy" }
+      if (onError) onError(busyError)
+      else root.setLastError("error.busy", [], "", method)
+      return null
+    }
+
     // Match backend budgets: connect has 60 s launch + 20 s warmup + teardown;
     // disconnect may wait for the lifecycle gate and then stop the core.
     var timeoutDuration = customTimeoutMs || ({ connect: 100000, disconnect: 35000,
-      "servers.autoSelect": 100000, "servers.autoConnect": 220000,
+      "servers.autoSelect": 100000, "servers.autoConnect": 250000,
       "servers.verify": 20000, "free.verify": 20000 })[method] || root.requestDeadlineMs
     if (!customTimeoutMs && method === "subscriptions.refresh")
       timeoutDuration = Math.min(1800000, Math.max(30000, (originalParams.id ? 1 : root.subscriptionsTotal || 1) * 20000))
@@ -949,8 +958,7 @@ Item {
   }
 
   function connect(onDone, onError) {
-    if (root.connectionPending() || root.unconfirmedTunnel || root.state === "connected" || root.state === "connecting" || root.state === "disconnecting" ||
-        root.activeOperation === "connect" || root.activeOperation === "disconnect") return null
+    if (root.connectionPending() || root.unconfirmedTunnel || root.state === "connected" || root.state === "connecting" || root.state === "disconnecting") return null
     if (!root.capabilities || !root.capabilities.connect) {
       var msg = Model.unavailableText(root, ({ t: root.tr }))
       root.setLastError("", [], msg, "connect")
@@ -967,6 +975,7 @@ Item {
       return null
     }
     return sendRequest("connect", { revision: root.revision }, function(res) {
+      root.clearSelectionError()
       applySnapshot(res)
       if (onDone) onDone(res)
     }, onError)
@@ -978,6 +987,7 @@ Item {
     // Flush unsafe queued mutations on disconnect
     root.flushQueuedMutations(I18n.t("error.cancelled"))
     return sendRequest("disconnect", {}, function(res) {
+      root.clearSelectionError()
       applySnapshot(res)
       if (onDone) onDone(res)
     }, onError, true)
@@ -1026,6 +1036,7 @@ Item {
 
   function selectServer(id, onDone, onError) {
     return sendRequest("servers.select", { revision: root.revision, id: id }, function(res) {
+      root.clearSelectionError()
       applySnapshot(res)
       listServers()
       if (onDone) onDone(res)
@@ -1039,12 +1050,17 @@ Item {
     return false
   }
 
+  function clearSelectionError() {
+    if (root.lastErrorMethod === "servers.autoConnect" || root.lastErrorMethod === "servers.autoSelect") root.clearLastError()
+  }
+
   function autoConnect(onDone, onError) {
     if (!root.capabilities || root.capabilities.serverAutoConnect !== true || root.superStrictMode ||
         root.configMode === "custom" || root.unconfirmedTunnel || root.connectionPending() ||
         ["disconnected", "connected", "error"].indexOf(root.state) < 0 ||
         (root.state !== "connected" && !root.capabilities.connect)) return null
-    if (root.lastErrorMethod === "servers.autoConnect" || root.lastErrorMethod === "connect") root.clearLastError()
+    root.clearSelectionError()
+    if (root.lastErrorMethod === "connect") root.clearLastError()
     // Verification, selection and launch share one daemon request and one ID.
     return sendRequest("servers.autoConnect", { revision: root.revision }, function(res) {
       if (!res || res.state !== "connected" || res.errorCode || typeof res.revision !== "string" ||
@@ -1071,6 +1087,7 @@ Item {
         if (onError) onError({ code: "invalid_snapshot", message: root.lastError })
         return
       }
+      root.clearSelectionError()
       applySnapshot(res)
       listServers()
       if (onDone) onDone(res)

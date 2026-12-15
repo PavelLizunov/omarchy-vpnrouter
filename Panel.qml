@@ -43,7 +43,9 @@ Ui.Panel {
         flickableContent.contentY = 0
         homeDetailsViewport.contentY = 0
       }
-      if (service) {
+      if (service && service.selectingServer) {
+        root._deferredPanelData = true
+      } else if (service) {
         service.refreshSnapshot(function() { if (root && root.opened) root.refreshPanelData() })
       }
     }
@@ -75,7 +77,11 @@ Ui.Panel {
     target: root.service
     function onBackendReady() { if (root.opened) root.refreshPanelData() }
     function onBusyChanged() {
-      if (root.opened && root._deferredPanelData && root.service && !root.service.busy)
+      if (root.opened && root._deferredPanelData && root.service && !root.service.busy && !root.service.selectingServer)
+        root.refreshPanelData()
+    }
+    function onSelectingServerChanged() {
+      if (root.opened && root._deferredPanelData && root.service && !root.service.busy && !root.service.selectingServer)
         root.refreshPanelData()
     }
   }
@@ -296,7 +302,13 @@ Ui.Panel {
                       objectName: "vpnHomeServerName"
                       width: parent.width
                       textFormat: Text.PlainText
-                      text: hero.needsSetup ? root.tr("simple.noActiveServer") : root.service && root.service.configMode === "custom" ? root.service.activeServer || root.tr("simple.noActiveServer") : root.selectedServer ? root.selectedServer.name : root.service && root.service.activeServer ? root.service.activeServer : root.tr("simple.noActiveServer")
+                      text: {
+                        if (hero.needsSetup) return root.tr("simple.noActiveServer")
+                        var active = root.service ? root.service.activeServer : ""
+                        if (root.service && root.service.configMode === "custom") return active || root.tr("simple.noActiveServer")
+                        if (hero.connected && active) return active
+                        return root.selectedServer ? root.selectedServer.name : active || root.tr("simple.noActiveServer")
+                      }
                       color: Commons.Color.popups.text
                       font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; font.weight: Font.DemiBold
                       elide: Text.ElideRight

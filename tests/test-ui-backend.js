@@ -699,6 +699,9 @@ console.log('PASS: Auto-select capability, dispatch revision, duplicate guard, l
   assert.strictEqual(root.autoConnect(),null);
   assert.strictEqual(root.autoSelectServer(),null);
   assert.strictEqual(root.connect(),null);
+  let attemptedSwitch;
+  assert.strictEqual(root.selectServer('other',null,e=>{attemptedSwitch=e.code;}),null);
+  assert.strictEqual(attemptedSwitch,'busy','Manual changes cannot overtake a running automatic check');
   root.isConnecting=true;
   root.cancel();
   assert.strictEqual(written.at(-1).method,'cancel');

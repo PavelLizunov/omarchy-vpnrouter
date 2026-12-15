@@ -23,3 +23,13 @@ mobile build is part of this change.
 Reproduced an error indicator and Connect action despite active traffic.
 Three direct service snapshots reported connection_lost. Reattaching the
 client did not fix the status. The daemon and tunnel stayed up throughout.
+
+The new action submits one revisioned request with a single cancellation ID.
+The status follows the confirmed active route and can offer Disconnect during
+recovery. Manual selection and later successful connections clear obsolete
+verification notices. The backend bundle comes from the Arch CI run recorded
+in backend/bundle.json. The package checksum, manifest and dependencies match.
+The dedicated test VM could not start within the pool's RAM budget. Targeted
+offscreen Qt checks used inert data, including pointer and keyboard actions,
+short panels, unsuccessful probes, recovery and reopening in English and
+Russian. The local Node backend and translation checks also passed.

@@ -44,6 +44,7 @@ Ui.BarWidget {
   readonly property string vpnState: effectiveService ? effectiveService.state : "unavailable"
   readonly property bool isStarting: Model.backendStarting(effectiveService)
   readonly property bool isConnected: vpnState === "connected"
+  readonly property bool rechecking: !!effectiveService && !!effectiveService.unconfirmedTunnel && effectiveService.errorCode === "connection_lost"
   readonly property bool isError: effectiveService ? (effectiveService.isError || vpnState === "error") : false
   readonly property string activeServerName: effectiveService ? effectiveService.activeServer : ""
   readonly property var activeServerItem: {
@@ -53,12 +54,20 @@ Ui.BarWidget {
     }
     return null
   }
-  readonly property var serverLatency: activeServerItem ? activeServerItem.latencyMs : null
+  readonly property var serverLatency: activeServerItem && (!activeServerName || activeServerName === activeServerItem.name) ? activeServerItem.latencyMs : null
 
   // Settings
   readonly property bool showLatencySetting: setting("showLatency", true) !== false
 
-  readonly property string visualState: effectiveService && effectiveService.backendMissing ? "missing" : isStarting ? "starting" : !effectiveService || vpnState === "unavailable" ? "unavailable" : isError ? "error" : vpnState === "connecting" || vpnState === "disconnecting" ? "connecting" : isConnected ? "connected" : "disconnected"
+  readonly property string visualState: {
+    if (effectiveService && effectiveService.backendMissing) return "missing"
+    if (isStarting) return "starting"
+    if (!effectiveService || vpnState === "unavailable") return "unavailable"
+    if (rechecking) return "connecting"
+    if (isError) return "error"
+    if (vpnState === "connecting" || vpnState === "disconnecting") return "connecting"
+    return isConnected ? "connected" : "disconnected"
+  }
   // The penguin mark stays monochrome like the neighbouring bar glyphs; the
   // tile fill shows the routing mode and a badge marks a problem.
   readonly property string markFill: isConnected ? (effectiveService && (effectiveService.superStrictMode || effectiveService.routingMode === "full") ? "full" : "split") : "off"
@@ -71,6 +80,8 @@ Ui.BarWidget {
   readonly property string barTooltip: {
     var _ = i18nRevision
     var label = visualState === "missing" ? root.tr("backend.notInstalled") : visualState === "starting" ? root.tr("backend.starting") : root.tr("state." + vpnState)
+    if (root.rechecking) label = root.tr("home.unconfirmed")
+    else if (root.effectiveService && root.effectiveService.selectingServer && !root.effectiveService.isConnecting) label = root.tr("home.checkingServers")
     var title = root.tr("bar.state", [label])
     var strict = Model.strictStatusKey(effectiveService)
     if (strict) title += "\n" + root.tr("settings.superStrict") + " · " + root.tr(strict)
@@ -196,9 +207,9 @@ Ui.BarWidget {
           iconSize: Style.bar.iconCanvas
           color: root.inkColor
           fill: root.markFill
-          dimmed: !root.isConnected
+          dimmed: !root.isConnected && !root.rechecking
           badge: root.markBadge
-          pulsing: root.visualState === "connecting" && !Style.reduceMotion
+          pulsing: (root.visualState === "connecting" || !!(root.effectiveService && root.effectiveService.selectingServer)) && !Style.reduceMotion
         }
       }
 

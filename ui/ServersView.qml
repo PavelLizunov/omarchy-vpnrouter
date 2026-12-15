@@ -32,6 +32,12 @@ Item {
     Qt.callLater(function() { if (root.visible) importToggleBtn.forceActiveFocus() })
   }
 
+  function selectManual(id) {
+    if (!root.service || root.autoSelecting) return
+    root.noticeKey = ""
+    root.service.selectServer(id)
+  }
+
   function cancelForm() {
     if (root.pending) return
     importArea.text = ""
@@ -318,9 +324,9 @@ Item {
               activeFocusOnTab: true
               enabled: !root.autoSelecting
               onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(serverRowRect) })
-              Keys.onReturnPressed: if (root.service) root.service.selectServer(modelData.id)
-              Keys.onEnterPressed: if (root.service) root.service.selectServer(modelData.id)
-              Keys.onSpacePressed: if (root.service) root.service.selectServer(modelData.id)
+              Keys.onReturnPressed: root.selectManual(modelData.id)
+              Keys.onEnterPressed: root.selectManual(modelData.id)
+              Keys.onSpacePressed: root.selectManual(modelData.id)
               Accessible.role: Accessible.RadioButton
               Accessible.name: modelData.name || root.tr("servers.unnamed")
               Accessible.checked: modelData.selected === true
@@ -347,7 +353,7 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
-                  if (root.service) root.service.selectServer(modelData.id)
+                  root.selectManual(modelData.id)
                 }
               }
 

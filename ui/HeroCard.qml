@@ -25,6 +25,7 @@ Column {
   readonly property bool connected: !!service && service.isConnected
   readonly property bool busy: !!service && (service.isConnecting || service.isDisconnecting || service.activeOperation === "connect" || service.activeOperation === "disconnect" || !!service.queuedConnection || !!service.selectingServer)
   readonly property bool unconfirmed: !!service && !!service.unconfirmedTunnel
+  readonly property bool rechecking: unconfirmed && service.errorCode === "connection_lost"
   readonly property bool autoAvailable: !!service && !!service.capabilities && service.capabilities.serverAutoConnect === true && !service.superStrictMode && service.configMode !== "custom" && !missing && !initializing && !installAction
   readonly property bool checking: !!service && !!service.selectingServer && !service.isConnecting && !service.isDisconnecting
   readonly property bool switching: checking && !!service.activeProgress && service.activeProgress.stage === "auto_apply"
@@ -45,9 +46,10 @@ Column {
   readonly property bool longError: availability.length > 180 || availability.indexOf("\n") !== -1
   function availabilityText() {
     var _ = root.i18nRevision
+    if (root.rechecking) return root.tr("home.tunnelRunning")
+    if (root.autoFailed && root.connected && root.service.lastErrorKey === "servers.noVerifiedServer") return root.tr("home.noSwitch")
     if (root.autoFailed) return root.service.lastErrorText || root.service.lastError
     if (root.connected) return ""
-    if (root.unconfirmed) return root.tr("home.tunnelRunning")
     if (root.installingBackend) return root.tr("backend.installing")
     if (root.service && root.service.backendInstallError) return root.tr("backend.installFailed", [root.service.backendInstallError])
     if (root.offerBackendInstall) return root.tr("backend.notInstalled") + "\n" + root.tr("backend.installPrompt")
@@ -143,7 +145,7 @@ Column {
     objectName: "vpnStateTitle"
     width: parent.width
     textFormat: Text.PlainText
-    text: root.initializing || root.recovering ? root.tr("backend.starting") : root.unconfirmed ? root.tr("home.unconfirmed") : root.checking && !root.connected ? root.tr("home.checkingServers") : root.failed ? root.tr("home.error") : root.strictKey ? root.tr("settings.superStrict") : root.needsSetup ? root.tr("home.addConfig") : root.service && root.service.state === "disconnected" ? root.tr("home.disconnected") : root.tr("state." + (root.service ? root.service.state : "unavailable"))
+    text: root.initializing || root.recovering ? root.tr("backend.starting") : root.rechecking ? root.tr("home.unconfirmed") : root.checking && !root.connected ? root.tr("home.checkingServers") : root.failed ? root.tr("home.error") : root.strictKey ? root.tr("settings.superStrict") : root.needsSetup ? root.tr("home.addConfig") : root.service && root.service.state === "disconnected" ? root.tr("home.disconnected") : root.tr("state." + (root.service ? root.service.state : "unavailable"))
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.WordWrap
     color: Commons.Color.popups.text
