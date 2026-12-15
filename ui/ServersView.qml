@@ -20,6 +20,8 @@ Item {
   property bool pending: false
   property string noticeKey: ""
   property bool noticeError: false
+  readonly property bool autoSelectAvailable: !!service && !!service.capabilities && service.capabilities.serverAutoSelect === true && !service.superStrictMode
+  readonly property bool autoSelecting: !!service && !!service.selectingServer
 
   function tr(key, args) {
     var _ = i18nRevision
@@ -28,6 +30,12 @@ Item {
 
   function restoreEntryFocus() {
     Qt.callLater(function() { if (root.visible) importToggleBtn.forceActiveFocus() })
+  }
+
+  function selectManual(id) {
+    if (!root.service || root.autoSelecting) return
+    root.noticeKey = ""
+    root.service.selectServer(id)
   }
 
   function cancelForm() {
@@ -71,24 +79,59 @@ Item {
     spacing: Commons.Style.space(10)
 
     // Top action bar
-    Row {
+    Flow {
+      id: actionBar
       visible: !root.showImportBox
       width: parent.width
       spacing: Commons.Style.space(8)
 
       TextField {
         id: searchField
-        width: parent.width - importToggleBtn.width - Commons.Style.space(8)
+        width: {
+          var remaining = actionBar.width - actions.implicitWidth - actionBar.spacing
+          return remaining >= Commons.Style.space(100) ? remaining : actionBar.width
+        }
         placeholderText: root.tr("servers.searchPlaceholder")
         onTextChanged: root.searchQuery = text
       }
 
-      Button {
-        id: importToggleBtn
-        text: "+ " + root.tr("action.import")
-        variant: "normal"
-        enabled: !root.pending
-        onClicked: root.openImportForm()
+      Row {
+        id: actions
+        spacing: actionBar.spacing
+
+        Button {
+          objectName: "vpnServerAutoSelect"
+          visible: root.autoSelectAvailable
+          enabled: visible && root.service.serversLoaded && root.service.servers.length > 0 &&
+            !root.service.activeOperation && !root.service.busy && !root.service.controlPending && !root.service.transportStalled && !root.service.unconfirmedTunnel
+          busy: root.autoSelecting
+          text: root.tr(root.autoSelecting ? "servers.autoSelecting" : "servers.autoSelect")
+          onClicked: {
+            root.noticeKey = ""
+            root.service.autoSelectServer(function(res) {
+              if (!searchField || !root) return
+              searchField.text = ""
+              root.noticeError = false
+              root.noticeKey = res.state === "connected" ? "servers.verifiedActive" : "servers.verifiedSelected"
+            })
+          }
+        }
+
+        IconButton {
+          objectName: "vpnCancelServerAutoSelect"
+          visible: root.autoSelecting
+          icon: "󰅖"
+          tooltipText: root.tr("action.cancel")
+          onClicked: root.service.cancel(root.service.queuedConnection ? root.service.queuedConnection.id : root.service.activeRequestId)
+        }
+
+        Button {
+          id: importToggleBtn
+          text: "+ " + root.tr("action.import")
+          variant: "normal"
+          enabled: !root.pending && !root.autoSelecting
+          onClicked: root.openImportForm()
+        }
       }
     }
 
@@ -279,10 +322,11 @@ Item {
               readonly property string probeOperation: Model.probeOperation(root.service, "servers", modelData.id)
               objectName: "vpnServerRow-" + modelData.id
               activeFocusOnTab: true
+              enabled: !root.autoSelecting
               onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(serverRowRect) })
-              Keys.onReturnPressed: if (root.service) root.service.selectServer(modelData.id)
-              Keys.onEnterPressed: if (root.service) root.service.selectServer(modelData.id)
-              Keys.onSpacePressed: if (root.service) root.service.selectServer(modelData.id)
+              Keys.onReturnPressed: root.selectManual(modelData.id)
+              Keys.onEnterPressed: root.selectManual(modelData.id)
+              Keys.onSpacePressed: root.selectManual(modelData.id)
               Accessible.role: Accessible.RadioButton
               Accessible.name: modelData.name || root.tr("servers.unnamed")
               Accessible.checked: modelData.selected === true
@@ -309,7 +353,7 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
-                  if (root.service) root.service.selectServer(modelData.id)
+                  root.selectManual(modelData.id)
                 }
               }
 

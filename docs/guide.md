@@ -121,7 +121,10 @@ does not terminate the helper or stop an active VPN to recover from backpressure
 To restart it deliberately, follow the shutdown steps below, then enable the
 plugin again. This interrupts an active VPN.
 After a backend restart, an open panel reloads its lists and current section.
-Reconnecting the VPN still requires an explicit Connect action.
+On Home, **Connect** starts the selected server. **Auto-select** checks enabled
+subscriptions and connects to a verified server. On Servers the same action
+only selects a server when the VPN is off. While the service checks a restarted
+tunnel you can still disconnect it.
 
 ## Dependencies
 

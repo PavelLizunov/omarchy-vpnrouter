@@ -161,7 +161,7 @@ def render(name, theme, properties, reference=False, width=None, height=None):
 try:
     if args.mode in ['all', 'check']:
         suites = ['compactLayout', 'settingsFooter', 'errorDetails', 'helperRecovery', 'dangerContrast', 'barContrast', 'rowProbes', 'loading', 'names', 'lazySections', 'serviceQueue', 'sessionLifetime', 'sessionDataReattach', 'brand', 'states', 'routing', 'summary', 'geometry', 'subscriptions',
-                  'servers', 'custom', 'rules', 'settings', 'appsDiscovery', 'actions', 'keyboard', 'pointerForms',
+                  'servers', 'serverAutoSelect', 'homeAutoConnect', 'custom', 'rules', 'settings', 'appsDiscovery', 'actions', 'keyboard', 'pointerForms',
                   'layoutFit', 'focusCues', 'homeReturn', 'probesAndPreferences']
         if args.suites:
             suites = args.suites.split(',')
@@ -170,7 +170,7 @@ try:
                 render(f'qml-check-{locale}-{suite}', 'catppuccin-latte',
                        {'locale': locale, 'theme': 'catppuccin-latte', 'suite': suite, 'capture': ''})
         for locale in ['en', 'ru']:
-            for suite in ([] if args.suites else ['geometry', 'routing', 'keyboard']):
+            for suite in ([] if args.suites else ['geometry', 'routing', 'keyboard', 'homeAutoConnect']):
                 render(f'qml-check-small-{locale}-{suite}', 'tokyo-night',
                        {'locale': locale, 'theme': 'tokyo-night', 'suite': suite, 'capture': ''}, width=400, height=560)
     if args.mode in ['all', 'render']:
@@ -180,6 +180,7 @@ try:
                 for state in ['first-run', 'disconnected', 'connecting', 'connected', 'error', 'unavailable']:
                     render(f'qml-{theme}-{locale}-{state}', theme,
                         {'locale': locale, 'theme': theme, 'stateName': 'disconnected' if state == 'first-run' else state,
+                         'serverAutoConnectAvailable': state != 'first-run',
                          'capture': 'first-run' if state == 'first-run' else 'home'})
                 render(f'qml-{theme}-{locale}-transport-stalled', theme,
                        {'locale': locale, 'theme': theme, 'capture': 'transport-stalled', 'stateName': 'connected'})

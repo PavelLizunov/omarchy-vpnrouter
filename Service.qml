@@ -111,7 +111,9 @@ Item {
       timeout: "error.timeout", unavailable: "backend.connectUnavailable", not_removable: "error.notRemovable",
       not_found: "error.notFound", storage_error: "error.storage", internal_error: "error.generic",
       invalid_request: "error.protocol", invalid_argument: "form.failed", stop_failed: "error.stopFailed",
-      subscription_refresh_failed: "subscriptions.refreshFailed", connect_failed: "error.connectFailed", vpn_conflict: "error.vpnConflict",
+      subscription_refresh_failed: "subscriptions.refreshFailed", no_verified_server: "servers.noVerifiedServer",
+      connect_failed: "error.connectFailed", apply_failed: "error.applyFailed",
+      connection_lost: "error.connectionLost", vpn_conflict: "error.vpnConflict",
       depth_limit_exceeded: "error.depthLimit", duplicate_key: "error.duplicateKey", invalid_id: "error.invalidId",
       invalid_version: "error.invalidVersion", payload_too_large: "error.payloadTooLarge",
       unknown_method: "error.unknownMethod", unsupported: "error.unsupported", controller_busy: "backend.controllerBusy" })[code] || ""
@@ -119,10 +121,13 @@ Item {
   // Safe default: connect is false until handshake/snapshot explicitly confirms it
   property bool superStrictMode: false
   property string superStrictState: "off"
-  property var capabilities: ({ connect: false, killSwitch: false, dnsLockdown: false, superStrict: false })
+  property var capabilities: ({ connect: false, killSwitch: false, dnsLockdown: false, superStrict: false, serverAutoSelect: false, serverAutoConnect: false })
 
   // Active in-flight operation description (for pending/busy indicator)
   property string activeOperation: ""
+  // A click can arrive while the panel is still loading. Keep cancellation
+  // attached to the requested action, never to the read in front of it.
+  property var queuedConnection: null
   property string activeRequestId: ""
   property var activeProgress: null // { id, stage, completed, total }
 
@@ -170,8 +175,25 @@ Item {
   readonly property bool isConnected: state === "connected"
   readonly property bool isConnecting: state === "connecting"
   readonly property bool isDisconnecting: state === "disconnecting"
+  // The service can announce a final state just before the matching
+  // disconnect/cancel reply arrives. Do not advertise a click we would drop.
+  readonly property bool controlPending: root._pendingUrgentCount > 0
   readonly property bool isError: state === "error" || errorCode !== ""
   readonly property bool isUnavailable: state === "unavailable"
+  readonly property bool unconfirmedTunnel: state === "error" && capabilities.disconnect === true
+  readonly property bool autoConnecting: activeOperation === "servers.autoConnect" || (!!queuedConnection && queuedConnection.method === "servers.autoConnect")
+  readonly property bool selectingServer: activeOperation === "servers.autoSelect" || (!!queuedConnection && queuedConnection.method === "servers.autoSelect") || autoConnecting
+
+  // A background engine replacement can outlive the panel or its last event.
+  // Ask the daemon even when a previously active session is being rechecked.
+  Timer {
+    objectName: "vpnSessionRecheck"
+    interval: root.unconfirmedTunnel || root.isConnecting || root.isDisconnecting ? 2500 : 12000
+    repeat: true
+    running: !root.processDisabled && root.snapshotLoaded && !root.transportStalled &&
+      (root.isConnected || root.unconfirmedTunnel || root.isConnecting || root.isDisconnecting || root.errorCode === "connection_lost")
+    onTriggered: if (!root.activeRequestId && !root._pendingUrgentCount) root.refreshSnapshot()
+  }
 
   signal backendReady()
   signal stateChangedNotice(string newState)
@@ -288,6 +310,7 @@ Item {
   }
 
   function flushAllQueued(code, message) {
+    root.queuedConnection = null
     var flushed = _requestQueue.clearAll()
     for (var i = 0; i < flushed.length; i++) {
       var it = flushed[i]
@@ -298,6 +321,7 @@ Item {
   }
 
   function flushQueuedMutations(reasonMsg) {
+    root.queuedConnection = null
     var flushed = _requestQueue.flushQueued(function(item) {
       if (!item) return false
       if (item.needsRevision === true) return true
@@ -463,7 +487,7 @@ Item {
     root.state = "unavailable"
     root.telemetry = null
     root.superStrictState = "unverified"
-    root.capabilities = ({ connect: false, killSwitch: false, dnsLockdown: false, superStrict: false })
+    root.capabilities = ({ connect: false, killSwitch: false, dnsLockdown: false, superStrict: false, serverAutoSelect: false, serverAutoConnect: false })
     root.unavailableReason = ""
     root.unavailableReasonCode = null
     root.appsLoaded = false
@@ -676,7 +700,7 @@ Item {
         cb.onError({ code: errCode, message: errMsg, messageKey: errorKey })
       }
       // Bounded output may drop the final state event; error frames carry no snapshot.
-      if (errCode !== "conflict" && cb.method !== "snapshot" && (root.busy || cb.method === "connect" || cb.method === "disconnect"))
+      if (errCode !== "conflict" && cb.method !== "snapshot" && (root.busy || cb.method === "connect" || cb.method === "disconnect" || cb.method === "servers.autoConnect"))
         root.refreshSnapshot()
     } else {
       // An unrelated read must not hide a failed mutation or verification.
@@ -728,6 +752,7 @@ Item {
 
   function pauseTransport() {
     if (root.transportStalled) return
+    root.queuedConnection = null
     root.transportStalled = true
     // Do not terminate the helper: it may still own an active VPN.
     var queued = root._requestQueue.flushQueued()
@@ -776,9 +801,19 @@ Item {
       }
     }
 
+    // A queued mutation must not silently replace the result of an automatic
+    // choice when the user switches tabs during server verification.
+    if (hasRevision && (root.queuedConnection || root.activeOperation === "servers.autoSelect" || root.activeOperation === "servers.autoConnect")) {
+      var busyError = { code: "busy", message: root.tr("error.busy"), messageKey: "error.busy" }
+      if (onError) onError(busyError)
+      else root.setLastError("error.busy", [], "", method)
+      return null
+    }
+
     // Match backend budgets: connect has 60 s launch + 20 s warmup + teardown;
     // disconnect may wait for the lifecycle gate and then stop the core.
     var timeoutDuration = customTimeoutMs || ({ connect: 100000, disconnect: 35000,
+      "servers.autoSelect": 100000, "servers.autoConnect": 250000,
       "servers.verify": 20000, "free.verify": 20000 })[method] || root.requestDeadlineMs
     if (!customTimeoutMs && method === "subscriptions.refresh")
       timeoutDuration = Math.min(1800000, Math.max(30000, (originalParams.id ? 1 : root.subscriptionsTotal || 1) * 20000))
@@ -845,6 +880,8 @@ Item {
       return null
     }
 
+    if (method === "connect" || method === "servers.autoConnect" || method === "servers.autoSelect")
+      root.queuedConnection = { id: item.id, method: method }
     root.pumpQueue()
     return item.id
   }
@@ -857,6 +894,7 @@ Item {
 
     root.activeRequestId = next.id
     root.activeOperation = next.method
+    if (root.queuedConnection && root.queuedConnection.id === next.id) root.queuedConnection = null
 
     var dispatchParams = {}
     if (next.params) {
@@ -923,8 +961,7 @@ Item {
   }
 
   function connect(onDone, onError) {
-    if (root.state === "connected" || root.state === "connecting" || root.state === "disconnecting" ||
-        root.activeOperation === "connect" || root.activeOperation === "disconnect") return null
+    if (root.connectionPending() || root.unconfirmedTunnel || root.state === "connected" || root.state === "connecting" || root.state === "disconnecting") return null
     if (!root.capabilities || !root.capabilities.connect) {
       var msg = Model.unavailableText(root, ({ t: root.tr }))
       root.setLastError("", [], msg, "connect")
@@ -941,6 +978,7 @@ Item {
       return null
     }
     return sendRequest("connect", { revision: root.revision }, function(res) {
+      root.clearSelectionError()
       applySnapshot(res)
       if (onDone) onDone(res)
     }, onError)
@@ -952,12 +990,20 @@ Item {
     // Flush unsafe queued mutations on disconnect
     root.flushQueuedMutations(I18n.t("error.cancelled"))
     return sendRequest("disconnect", {}, function(res) {
+      root.clearSelectionError()
       applySnapshot(res)
       if (onDone) onDone(res)
     }, onError, true)
   }
 
   function cancel(targetId) {
+    if (root.queuedConnection && (!targetId || targetId === root.queuedConnection.id)) {
+      var item = root._requestQueue.cancel(root.queuedConnection.id)
+      root.queuedConnection = null
+      if (item && item.onError) item.onError({ code: "cancelled", message: root.tr("error.cancelled") })
+      return null
+    }
+    if (!targetId && root.activeOperation === "servers.autoConnect") targetId = root.activeRequestId
     // A reattached controller has no callback ID for the service-owned connect.
     // Urgent disconnect cancels that global operation and tears down its engine.
     if (!targetId && (root.isConnecting || root.isDisconnecting)) return root.disconnect()
@@ -993,6 +1039,56 @@ Item {
 
   function selectServer(id, onDone, onError) {
     return sendRequest("servers.select", { revision: root.revision, id: id }, function(res) {
+      root.clearSelectionError()
+      applySnapshot(res)
+      listServers()
+      if (onDone) onDone(res)
+    }, onError)
+  }
+
+  function connectionPending() {
+    return root._pendingUrgentCount > 0 || !!root.queuedConnection ||
+      ["connect", "servers.autoSelect", "servers.autoConnect"].indexOf(root.activeOperation) >= 0
+  }
+
+  function clearSelectionError() {
+    if (root.lastErrorMethod === "servers.autoConnect" || root.lastErrorMethod === "servers.autoSelect") root.clearLastError()
+  }
+
+  function autoConnect(onDone, onError) {
+    if (!root.capabilities || root.capabilities.serverAutoConnect !== true || root.superStrictMode ||
+        root.configMode === "custom" || root.unconfirmedTunnel || root.connectionPending() ||
+        ["disconnected", "connected", "error"].indexOf(root.state) < 0 ||
+        (root.state !== "connected" && !root.capabilities.connect)) return null
+    root.clearSelectionError()
+    if (root.lastErrorMethod === "connect") root.clearLastError()
+    // Verification, selection and launch share one daemon request and one ID.
+    return sendRequest("servers.autoConnect", { revision: root.revision }, function(res) {
+      if (!res || res.state !== "connected" || res.errorCode || typeof res.revision !== "string" ||
+          !res.revision || typeof res.activeServer !== "string" || !res.activeServer ||
+          !res.capabilities || typeof res.capabilities.connect !== "boolean") {
+        root.setLastError("error.protocol", [], "", "servers.autoConnect")
+        root.refreshSnapshot()
+        if (onError) onError({ code: "invalid_snapshot", message: root.lastError })
+        return
+      }
+      applySnapshot(res)
+      listServers()
+      if (onDone) onDone(res)
+    }, onError)
+  }
+
+  function autoSelectServer(onDone, onError) {
+    if (!root.capabilities || root.capabilities.serverAutoSelect !== true || root.connectionPending() ||
+        root.unconfirmedTunnel || root.superStrictMode) return null
+    return sendRequest("servers.autoSelect", { revision: root.revision }, function(res) {
+      if (!res || typeof res.state !== "string" || typeof res.revision !== "string" ||
+          typeof res.activeServer !== "string") {
+        root.setLastError("error.protocol", [], "", "servers.autoSelect")
+        if (onError) onError({ code: "invalid_snapshot", message: root.lastError })
+        return
+      }
+      root.clearSelectionError()
       applySnapshot(res)
       listServers()
       if (onDone) onDone(res)

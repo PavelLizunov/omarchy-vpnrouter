@@ -24,6 +24,7 @@ Item {
   onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(root) })
   Accessible.role: Accessible.Button
   Accessible.name: accessibleLabel
+  Accessible.onPressAction: if (visible && enabled && !busy) clicked()
   Keys.onReturnPressed: if (enabled && !busy) clicked()
   Keys.onEnterPressed: if (enabled && !busy) clicked()
   Keys.onSpacePressed: if (enabled && !busy) clicked()
