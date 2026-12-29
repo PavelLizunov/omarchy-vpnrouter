@@ -38,6 +38,7 @@ Ui.Panel {
 
   onOpenedChanged: {
     if (opened) {
+      if (service) service.checkBundledBackend()
       // A fresh open shows the connection status, not the last scroll position.
       if (mode === "simple") {
         flickableContent.contentY = 0

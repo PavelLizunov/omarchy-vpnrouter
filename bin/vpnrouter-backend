@@ -1,60 +1,81 @@
-#!/usr/bin/env bash
-# vpnrouter-backend - Check or install the vpnrouter-headless package bundled
-# with this plugin in backend/.
-#
-#   check    print one JSON line: {"state":"unbundled|missing|outdated|current",
-#            "bundled":"<version>","installed":"<version>"}
-#   install  verify the bundled package against backend/bundle.json and install
-#            it with pkexec pacman -U; the Omarchy shell shows the password prompt.
-#            Exit 126 means the prompt was dismissed.
-
+#!/usr/bin/bash
+# Privileged transactions are handled exclusively by the administrator's
+# installed verifier. Local metadata and checks here are for the UI only.
 set -euo pipefail
-
-plugin_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+export PATH=/usr/bin LC_ALL=C
+plugin_dir="$(cd -- "$(/usr/bin/dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 bundle="$plugin_dir/backend/bundle.json"
-
-field() { /usr/bin/jq -r --arg k "$1" '.[$k] // empty' "$bundle"; }
+installer=/usr/lib/vpnrouter/install-headless
+approval=/etc/vpnrouter-headless.sha256
+runtime=/usr/lib/vpnrouter-headless/runtime/sing-box
 
 installed_version() {
   /usr/bin/pacman -Q vpnrouter-headless 2>/dev/null | /usr/bin/awk '{ print $2 }' || true
 }
 
-check() {
-  local bundled="" installed state
-  [[ -f "$bundle" ]] && bundled="$(field version)"
-  installed="$(installed_version)"
-  if [[ -z "$bundled" ]]; then
-    state=unbundled
-  elif [[ -z "$installed" ]]; then
-    state=missing
-  elif (( $(/usr/bin/vercmp "$installed" "$bundled") < 0 )); then
-    state=outdated
-  else
-    state=current
-  fi
-  /usr/bin/jq -cn --arg state "$state" --arg bundled "$bundled" --arg installed "$installed" \
-    '{state: $state, bundled: $bundled, installed: $installed}'
+protected_path() {
+  local path=$1 mode
+  while [[ "$path" != / ]]; do
+    [[ ! -L "$path" && -e "$path" ]] || return 1
+    mode=$(/usr/bin/stat -c '%u:%a' -- "$path") || return 1
+    [[ "$mode" == 0:* ]] && (( (8#${mode#*:} & 022) == 0 )) || return 1
+    path=${path%/*}
+    [[ -n "$path" ]] || break
+  done
 }
 
-install() {
-  [[ -f "$bundle" ]] || { echo "no bundled backend package" >&2; exit 1; }
-  [[ "$(/usr/bin/uname -m)" == x86_64 ]] || { echo "the bundled package is x86_64 only" >&2; exit 1; }
-  local file sha pkg
-  file="$(field package)"
-  sha="$(field sha256)"
-  [[ "$file" =~ ^vpnrouter-headless-[A-Za-z0-9._+-]+-x86_64\.pkg\.tar\.zst$ ]] ||
-    { echo "invalid package name in bundle.json" >&2; exit 1; }
-  pkg="$plugin_dir/backend/$file"
-  [[ -f "$pkg" && ! -L "$pkg" ]] || { echo "bundled package is missing: $file" >&2; exit 1; }
-  echo "$sha  $pkg" | /usr/bin/sha256sum -c --quiet - >&2 ||
-    { echo "bundled package checksum mismatch" >&2; exit 1; }
-  /usr/bin/pkexec /usr/bin/pacman -U --noconfirm "$pkg" >&2
-  # Let the user manager see a newly installed unit before the plugin starts it.
-  /usr/bin/systemctl --user daemon-reload >/dev/null 2>&1 || true
+runtime_ready() {
+  [[ -f "$runtime" && ! -L "$runtime" ]] && protected_path "$runtime" &&
+    [[ "$(/usr/bin/stat -c '%u:%G:%a' -- "$runtime")" == 0:wheel:750 &&
+       "$(/usr/bin/getcap "$runtime")" == "$runtime cap_net_admin,cap_net_raw=ep" ]]
 }
+
+approved_bundle() {
+  local file pin
+  [[ "$(/usr/bin/uname -m)" == x86_64 ]] || return 1
+  [[ -x /usr/bin/pkexec && -f "$installer" && -x "$installer" && -f "$approval" && -r "$approval" ]] || return 1
+  protected_path "$installer" && protected_path "$approval" || return 1
+  [[ "$(/usr/bin/stat -c %s -- "$approval")" -le 65 ]] || return 1
+  pin=$(<"$approval")
+  [[ "$pin" =~ ^[a-f0-9]{64}$ ]] || return 1
+  file="$(/usr/bin/jq -er --arg sha "$pin" --arg version "$bundled" '
+    select(.sha256 == $sha and .installPolicy == "restricted-v1" and .version == $version)
+    | .package | select(. == ("vpnrouter-headless-" + $version + "-x86_64.pkg.tar.zst"))' "$bundle" 2>/dev/null)" || return 1
+  [[ "$file" == "vpnrouter-headless-$bundled-x86_64.pkg.tar.zst" ]] || return 1
+  pkg="$plugin_dir/backend/$file"
+  [[ -f "$pkg" && ! -L "$pkg" && -r "$pkg" && -s "$pkg" && "$(/usr/bin/stat -c %s -- "$pkg")" -le 134217728 ]]
+}
+
+bundled="" pkg=""
+if [[ -f "$bundle" && ! -L "$bundle" && "$(/usr/bin/stat -c %s -- "$bundle")" -le 8192 ]]; then
+  bundled="$(/usr/bin/jq -er '.version | select(type=="string" and test("^[0-9][A-Za-z0-9._+-]{0,95}$"))' "$bundle" 2>/dev/null)" || bundled=""
+fi
 
 case "${1:-}" in
-  check) check ;;
-  install) install ;;
-  *) echo "usage: vpnrouter-backend check|install" >&2; exit 2 ;;
+  check)
+    installed="$(installed_version)"
+    if [[ -n "$installed" ]] && runtime_ready &&
+       [[ -z "$bundled" || "$(/usr/bin/vercmp "$installed" "$bundled")" -ge 0 ]]; then
+      state=current
+    elif [[ ! -e "$bundle" && -z "$installed" ]]; then
+      state=unbundled
+    elif [[ -z "$bundled" || ( -n "$installed" && "$(/usr/bin/vercmp "$installed" "$bundled")" -gt 0 ) ]] || ! approved_bundle; then
+      state=approval_required
+    elif [[ -n "$installed" ]]; then
+      state=outdated
+    else
+      state=missing
+    fi
+    /usr/bin/jq -cn --arg state "$state" --arg bundled "$bundled" --arg installed "$installed" \
+      '{state: $state, bundled: $bundled, installed: $installed}'
+    ;;
+  install)
+    [[ -n "$bundled" ]] && approved_bundle || exit 3
+    # Open as the desktop user. No user path, digest or command is supplied
+    # to the privileged program. It stages and authenticates its own copy.
+    /usr/bin/pkexec --disable-internal-agent "$installer" < "$pkg" >&2
+    [[ "$(installed_version)" == "$bundled" ]] && runtime_ready || exit 1
+    /usr/bin/systemctl --user daemon-reload >/dev/null 2>&1 || true
+    ;;
+  *) echo 'usage: vpnrouter-backend check|install' >&2; exit 2 ;;
 esac

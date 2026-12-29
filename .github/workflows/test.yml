@@ -3,6 +3,7 @@ name: test
 on:
   push:
     branches: [main, v3.0-prep, dsh/**]
+    tags: ['v*']
   pull_request:
     branches: [main, v3.0-prep]
   workflow_dispatch:
@@ -20,10 +21,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Bash syntax check (setup/wrapper)
-        run: bash -n setup bin/vpnrouter-headless bin/vpnrouter-backend tools/bundle-backend.sh
+        run: |
+          for file in setup bin/vpnrouter-headless bin/vpnrouter-backend tools/bundle-backend.sh; do
+            bash -n "$file" || exit 1
+          done
 
       - name: Python packaging tests
-        run: python3 tests/test-packaging.py
+        run: |
+          python3 tests/test-packaging.py
+          python3 tests/test-backend-install.py
 
       - name: Node UI contract, i18n, model, protocol, and service tests
         run: |

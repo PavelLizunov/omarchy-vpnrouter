@@ -409,6 +409,86 @@ for (const locale of ['en','ru']) {
 I18n.setLocale('en');root.clearLastError();
 console.log('PASS: eight backend error codes use EN/RU catalogs through split wire chunks and callbacks');
 
+// The real service must never treat defaults, old sessions or missing DNS data as editable settings.
+{
+  const saved = {mtu:1420, strictDns:true};
+  const before = written.length;
+  root.applySnapshot(snapshot);
+  assert.strictEqual(root.setSettings({strictDns:false}), null);
+  assert.strictEqual(written.length, before);
+  for (const invalid of [null, {}, {strictDns:null}, {strictDns:"false"}]) {
+    let rejected;
+    root.getSettings(null, err => {rejected = err.code;});
+    reply(invalid);
+    assert.strictEqual(rejected, 'invalid_request');
+    assert(!root.hasCurrentSettings());
+  }
+  let readError;
+  root.getSettings(null, err => {readError = err.code;});
+  root.getSettings();
+  reply({...saved, strictDns:false});
+  assert.strictEqual(readError, 'cancelled');
+  assert(!root.hasCurrentSettings());
+  assert.strictEqual(root.setSettings({mtu:1400}), null);
+  reply(saved);
+  assert(root.hasCurrentSettings() && root.settingsData.strictDns);
+  root.getSettings(null, err => {readError = err.code;});
+  root.applySnapshot({...snapshot, revision:'newer'});
+  reply(saved);
+  assert.strictEqual(readError, 'conflict');
+  assert(!root.hasCurrentSettings());
+  root.getSettings(); reply(saved);
+  assert(root.hasCurrentSettings());
+  root.backendExited(0);
+  root.applySnapshot({...snapshot, revision:'newer'});
+  assert(!root.hasCurrentSettings(), 'A replacement process must reload even for the same revision');
+  root.getSettings(); reply(saved);
+  root.refreshSnapshot();
+  let writeError, confirmed = 0;
+  const save = () => root.setSettings({strictDns:false}, () => {confirmed++;}, err => {writeError = err.code;});
+  save();
+  assert.strictEqual(root.setSettings({mtu:1400}), null, 'A concurrent save cannot start');
+  const beforeConflict = written.length;
+  reply(snapshot);
+  assert.strictEqual(written.length, beforeConflict, 'A queued draft cannot inherit a new revision');
+  assert.strictEqual(writeError, 'conflict');
+  assert(!root.hasCurrentSettings());
+  root.getSettings(); reply(saved);
+  save();
+  assert.strictEqual(written.at(-1).method, 'settings.set');
+  assert.strictEqual(written.at(-1).params.revision, snapshot.revision);
+  reply({code:'conflict'}, true);
+  assert.strictEqual(writeError, 'conflict');
+  assert(!root.hasCurrentSettings());
+  assert.strictEqual(written.at(-1).method, 'snapshot');
+  reply(snapshot);
+  root.getSettings(); reply(saved);
+  save(); reply({code:'invalid_argument'}, true);
+  assert.strictEqual(writeError, 'invalid_argument');
+  assert(root.hasCurrentSettings() && root.settingsData.strictDns);
+  for (const failure of [true, false]) {
+    writeError = null;
+    save(); reply(snapshot);
+    assert.strictEqual(written.at(-1).method, 'settings.get');
+    assert(!root.hasCurrentSettings());
+    reply(failure ? {code:'storage_error'} : saved, failure);
+    assert.strictEqual(writeError, failure ? 'storage_error' : 'conflict');
+    assert(!root.hasCurrentSettings());
+    assert.strictEqual(confirmed, 0, 'A missing or mismatched readback cannot confirm the save');
+    root.getSettings(); reply(saved);
+  }
+  writeError = null;
+  root.setSettings({mtu:1400}, () => {confirmed++;}, err => {writeError = err.code;});
+  reply(snapshot); reply({mtu:1400, strictDns:false});
+  assert.strictEqual(writeError, 'conflict', 'An unrelated save cannot confirm an unexpected DNS change');
+  assert.strictEqual(confirmed, 0);
+  root.getSettings(); reply(saved);
+  save(); reply(snapshot); reply({...saved, strictDns:false});
+  assert.strictEqual(confirmed, 1);
+  assert(root.hasCurrentSettings() && root.settingsData.strictDns === false);
+  console.log('PASS: settings require a current read, pin revisions, and confirm DNS changes by readback');
+}
+
 // Every public request wrapper must finalize a wire error once and permit retry.
 const requestActions = [
   ['refreshSnapshot',[]], ['connect',[]], ['autoConnect',[]], ['disconnect',[]], ['cancel',['fixture-target']],
@@ -427,6 +507,7 @@ const exercisedMethods = new Set();
 for (const [action,args] of requestActions) {
   root.state='disconnected';root.capabilities={connect:true,serverAutoSelect:true};root.configMode='custom';root.activeServer='Fixture';
   if (action==='autoConnect') {root.capabilities.serverAutoConnect=true;root.configMode='subscribe';}
+  if (action==='setSettings') {root.getSettings();reply({mtu:1420,strictDns:true});}
   root.clearLastError();
   let successes=0, failures=0, notices=0;
   root.errorNotice=()=>{notices++;};
@@ -756,3 +837,40 @@ console.log('PASS: Auto-select capability, dispatch revision, duplicate guard, l
   assert.strictEqual(root.capabilities.serverAutoConnect,false);
 }
 console.log('PASS: one verified connection request, busy controls, cancellation, retry, stale replies and reopening');
+
+// Exercise the installation lifecycle without an actual helper or system agent.
+{
+  let stops = 0, starts = 0;
+  const service = {backendInstallState:'unknown', backendInstallError:'', processDisabled:false,
+    get canInstallBackend() { return ['missing', 'outdated'].includes(this.backendInstallState); }};
+  const install = {root: service, I18n, processDisabled:false, backendCheckProc:{running:false},
+    backendInstallProc:{running:false}, backendProc:{running:true, signal() { stops++; }},
+    retryTimer:{stop(){}, restart(){}}, installAfterStop:{start() { starts++; }}, installStartDeadline:{stop(){}}};
+  qmlFunctions('Service.qml', install);
+  service.applyBundledBackendCheck('{"state":"approval_required"}');
+  service.installBundledBackend();
+  assert.strictEqual(stops, 0);
+  service.applyBundledBackendCheck('{"state":"outdated"}');
+  for (const field of ['isConnected','isConnecting','isDisconnecting','unconfirmedTunnel',
+                       'queuedConnection','selectingServer','controlPending','busy']) {
+    service[field] = true;
+    service.installBundledBackend();
+    service[field] = false;
+    assert.strictEqual(stops, 0, field);
+  }
+  service.installBundledBackend();
+  service.installBundledBackend();
+  assert.strictEqual(stops, 1);
+  assert.strictEqual(starts, 1);
+  service.applyBundledBackendCheck('{"state":"missing"}');
+  assert.strictEqual(service.backendInstallState, 'installing');
+  service.bundledBackendInstalled(126);
+  assert(!service._shuttingDown && !service.backendInstallError && install.backendCheckProc.running);
+  service.bundledBackendInstalled(3);
+  assert.strictEqual(service.backendInstallError, I18n.t('backend.approvalRequired'));
+  service.bundledBackendInstalled(1);
+  assert.strictEqual(service.backendInstallError, I18n.t('backend.verifyInstall'));
+  service.applyBundledBackendCheck('{"state":"current"}');
+  assert.strictEqual(service.backendInstallError, '');
+  console.log('PASS: installation respects active operations, cancellation and localized verification errors');
+}

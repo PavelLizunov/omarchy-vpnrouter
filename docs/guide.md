@@ -137,7 +137,7 @@ tunnel you can still disconnect it.
 
 ### Backend requirements
 
-The Arch `vpnrouter-headless` package supplies `/usr/lib/vpnrouter-headless/VPNRouter.Headless` and its .NET dependencies. Its runtime is `/usr/lib/vpnrouter-headless/runtime/sing-box`; the package install hook applies file capabilities. The backend verifies runtime ownership, permissions and capabilities before allowing connect. A plugin-local publish directory alone does not provision that system runtime. See [Super-strict mode](../README.md#super-strict-mode) for firewall behavior.
+The Arch `vpnrouter-headless` package supplies `/usr/lib/vpnrouter-headless/VPNRouter.Headless` and its .NET dependencies. Its runtime is `/usr/lib/vpnrouter-headless/runtime/sing-box`; the install hook restricts execution to `root` and `wheel` before applying file capabilities. Follow the [independent approval procedure](../README.md#install) for updates. The backend verifies runtime ownership, permissions and capabilities before allowing connect. A plugin-local publish directory alone does not provision that system runtime. See [Super-strict mode](../README.md#super-strict-mode) for firewall behavior.
 
 ---
 
@@ -229,7 +229,7 @@ Escape. After the helper exits, check `ip link show VPNRouter-TUN` and
 namespace is shared with other VPN clients; the new package does not sweep it.
 
 Install the reviewed Arch package as described in its
-[package guide](https://github.com/PavelLizunov/VPNRouter/blob/dsh/omarchy-n4-lifetime/packaging/arch/README.md#install-and-verify).
+[package guide](https://github.com/PavelLizunov/VPNRouter/blob/main/packaging/arch/README.md#install-and-verify).
 With the plugin still disabled, extract the reviewed plugin commit using the
 installation commands above. From that installed plugin directory, run
 `./setup --remove` to remove any old `bin/backend` payload that would take

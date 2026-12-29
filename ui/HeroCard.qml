@@ -35,8 +35,8 @@ Column {
   readonly property bool initializing: Model.backendStarting(service)
   readonly property bool missing: !service || service.backendMissing || (service.state === "unavailable" && !initializing)
   readonly property bool installingBackend: !!service && service.backendInstallState === "installing"
-  readonly property bool offerBackendInstall: !!service && service.backendInstallState === "missing" && !connected && !busy
-  readonly property bool offerBackendUpdate: !!service && service.backendInstallState === "outdated" && !connected && !busy
+  readonly property bool offerBackendInstall: !!service && service.backendInstallState === "missing" && !connected && !busy && !unconfirmed
+  readonly property bool offerBackendUpdate: !!service && service.backendInstallState === "outdated" && !connected && !busy && !unconfirmed
   readonly property bool installAction: offerBackendInstall || installingBackend
   readonly property bool failed: !!service && (service.state === "error" || service.state === "conflict")
   readonly property bool canConnect: !!service && service.capabilities && service.capabilities.connect === true && !missing && !initializing && (service.configMode === "custom" ? !!service.activeServer : service.serversLoaded && service.servers.length > 0)
@@ -51,11 +51,16 @@ Column {
     if (root.autoFailed) return root.service.lastErrorText || root.service.lastError
     if (root.connected) return ""
     if (root.installingBackend) return root.tr("backend.installing")
+    if (root.service && !root.service.backendMissing && root.service.lastError)
+      return root.service.lastErrorText || root.service.lastError
+    if (root.busy || root.unconfirmed) return ""
     if (root.service && root.service.backendInstallError) return root.tr("backend.installFailed", [root.service.backendInstallError])
+    if (root.service && root.service.backendInstallState === "approval_required" &&
+        (root.service.backendMissing || root.service.installedBackendVersion))
+      return root.tr("backend.approvalRequired")
     if (root.offerBackendInstall) return root.tr("backend.notInstalled") + "\n" + root.tr("backend.installPrompt")
     if (root.service && root.service.backendMissing) return root.tr("backend.notInstalled") + "\n" + root.tr("backend.installHint")
     if (!root.service) return root.tr("backend.statusUnavailable")
-    if (root.service.lastError) return root.service.lastErrorText || root.service.lastError
     if (root.initializing) return root.tr("backend.startingDetail")
     if (root.service.state === "unavailable")
       return root.service.helperPresent ? Model.unavailableText(root.service, ({t:root.tr})) : root.tr("backend.notRunning")
@@ -189,7 +194,7 @@ Column {
       icon: root.installAction ? "\u{f01da}" : "⏻"
       text: root.installingBackend ? root.tr("home.wait") : root.offerBackendInstall ? root.tr("action.installBackend") : root.busy ? root.tr("home.wait") : root.connected || root.unconfirmed ? root.tr("action.disconnect") : root.tr("action.connect")
       variant: root.busy || root.installingBackend ? "normal" : root.connected || root.unconfirmed ? "danger" : "solid"
-      enabled: root.installAction ? !root.installingBackend : !root.busy && !root.operationBusy && (root.connected || root.unconfirmed || root.canConnect) && !root.needsSetup
+      enabled: root.installAction ? !root.installingBackend && !root.operationBusy : !root.busy && !root.operationBusy && (root.connected || root.unconfirmed || root.canConnect) && !root.needsSetup
       onClicked: {
         if (root.offerBackendInstall) root.service.installBundledBackend()
         else if (root.connected || root.unconfirmed) root.disconnectRequested()
@@ -211,6 +216,7 @@ Column {
   Button {
     objectName: "vpnUpdateBackend"
     visible: root.offerBackendUpdate
+    enabled: visible && !root.operationBusy
     anchors.horizontalCenter: parent.horizontalCenter
     icon: "\u{f01da}" // md-download
     text: root.tr("action.updateBackend")

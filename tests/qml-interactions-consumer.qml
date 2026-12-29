@@ -406,6 +406,32 @@ Rectangle {
       equal(backend.superStrictState,"network_blocked")
       activate(strict,Qt.Key_Space);activate(button(p,"settings.save"));wait(45)
       equal(fixture.savedSettings.superStrictMode,false);equal(fixture.savedSettings.routeExcludeAddress.length,2)
+      // A previously saved enabled value is not known until the next read completes.
+      fixture.savedSettings=Object.assign({},fixture.savedSettings,{strictDns:true})
+      fixture.holdMethod="settings.get"
+      var before=count("settings.set")
+      go("settings")
+      var save=byName("vpnSettingsSave")
+      expect(!save.enabled && p.reading,"Editing waits for the new settings")
+      p.submit();equal(count("settings.set"),before,"Early submission must be inert")
+      fixture.release(false);wait(45)
+      var dns=byName("vpnStrictDnsToggle")
+      expect(dns.checked && dns.enabled && save.enabled)
+      fill(mtu,"1390");fixture.holdMethod="settings.set";activate(save)
+      expect(!("strictDns" in fixture.lastParams.values),"MTU changes do not touch strict DNS")
+      fixture.release(false);wait(45)
+      expect(fixture.savedSettings.strictDns && dns.checked)
+      activate(dns,Qt.Key_Space);expect(!dns.checked)
+      fixture.failNext="settings.set";activate(save);handledFailure(p,"settings.invalid")
+      expect(fixture.savedSettings.strictDns && !dns.checked,"Rejected write keeps the explicit draft")
+      fixture.holdMethod="settings.get";activate(save)
+      expect(p.pending && !save.enabled,"Wait for settings readback before claiming success")
+      fixture.release(false);wait(45)
+      equal(fixture.savedSettings.strictDns,false);visibleNotice("settings.saved")
+      activate(dns,Qt.Key_Space);activate(save);expect(fixture.savedSettings.strictDns && dns.checked)
+      fixture.failNext="settings.get";go("settings")
+      expect(!save.enabled && !p.reading,"Failed refresh invalidates the previous settings")
+      activate(button(p,"action.refresh"));expect(save.enabled && dns.checked,"Successful retry restores editing")
       console.log("QML_PASS settings real-typing invalid-mtu cidr-no-loss backend-rejection all-editable-toggles revert bindings pending saved ipv6-cidr")
     }
     function routing() {
@@ -775,6 +801,10 @@ Rectangle {
       equal(hero.availability,backend.tr("backend.notRunning"),"Stopped helper retains its distinct message")
       backend.state="unavailable";backend.backendMissing=true;backend.capabilities={connect:false};wait(20);expect(!button.enabled,"Missing backend cannot connect")
       expect(hero.availability.indexOf(backend.tr("backend.installHint"))!==-1,"Honest install hint")
+      backend.backendInstallState="approval_required";wait(20)
+      equal(hero.availability,backend.tr("backend.approvalRequired"),"Explain missing system approval")
+      expect(!backend.canInstallBackend && !button.enabled,"Approval is required before offering installation")
+      backend.backendInstallState="unknown";wait(20)
       equal(String(byName("vpnStateTitle").color),String(Commons.Color.popups.text),"Unavailable titles use contrasting popup text")
       var shield=fixture.find(byName("vpnStateBadge"),function(x){return x.text!==undefined})
       equal(String(shield.color),String(Commons.Color.popups.text),"Unavailable shield uses contrasting popup text")
@@ -896,7 +926,8 @@ Rectangle {
           inside(primary,view,"Primary action "+state+" "+size[1]);inside(server,view,"Current server "+state);inside(title,view,"Status "+state)
           if(state==="unavailable") {
             var repair=byName("vpnHomeErrorDetails")
-            expect(repair.expanded && repair.text.indexOf("sudo setcap cap_net_admin,cap_net_raw+ep")!==-1,"Capability repair command is visible without opening details")
+            expect(repair.expanded && repair.text === backend.tr("backend.reason.runtime-capabilities"),
+                   "Package recovery guidance is visible without opening details")
           }
           equal(view.contentY,0,"Home never scrolls as a whole")
           if(size[1]>=704 && state!=="unavailable") {

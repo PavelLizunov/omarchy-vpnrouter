@@ -25,6 +25,7 @@ function createServiceSimulator() {
   const root = {
     state: "unavailable",
     revision: "rev-init",
+    snapshotLoaded: true,
     backendVersion: "2.48.0",
     activeServer: "",
     routingMode: "split",
@@ -1274,7 +1275,7 @@ function createSettingsViewSim(service, overrides) {
   const svc = createServiceSimulator();
   const id = svc.getSettings();
   const explanation = "StrictDns active: all DNS forced through VPN tunnel (vpn-dns) regardless of mode";
-  svc.handleResponse(id, false, { mtu: 1450, dnsMode: "smart", dnsModeOverride: null, dnsModeSemantics: explanation });
+  svc.handleResponse(id, false, { mtu: 1450, strictDns: true, dnsMode: "smart", dnsModeOverride: null, dnsModeSemantics: explanation });
   assert.strictEqual(svc.settingsData.dnsModeOverride, null);
   assert.strictEqual(svc.settingsData.dnsModeSemantics, explanation);
   const source = fs.readFileSync(path.join(__dirname, "../ui/SettingsView.qml"), "utf8");
@@ -1285,6 +1286,14 @@ function createSettingsViewSim(service, overrides) {
   assert.strictEqual(draft, "smart", "Read-only DNS mode must show the resolved profile mode when override is null");
   const view = createSettingsViewSim(svc, { dnsModeVal: draft });
   assert.strictEqual("dnsMode" in view.buildSettingsPayload(), false, "Unrelated save must not send dnsMode");
+  view.mtuVal = 1390;
+  assert.strictEqual("strictDns" in view.buildSettingsPayload(), false, "MTU-only save must preserve strict DNS");
+  view.strictDnsChange = false;
+  assert.strictEqual(view.buildSettingsPayload().strictDns, false, "Explicit disable must be delivered");
+  view.strictDnsChange = true;
+  assert.strictEqual("strictDns" in view.buildSettingsPayload(), false, "Toggling back must omit strict DNS");
+  svc.settingsData.strictDns = false;
+  assert.strictEqual(view.buildSettingsPayload().strictDns, true, "Explicit enable must be delivered");
   assert.strictEqual(getDraft({ settingsData: { dnsMode: "smart", dnsModeOverride: "direct" } }), "direct");
   assert.strictEqual(getDraft({ settingsData: { dnsMode: "smart" } }), "smart", "Older backend response remains compatible");
   console.log("Actual QML DNS reset/readback/save and semantics mapping passed");
@@ -1293,12 +1302,12 @@ function createSettingsViewSim(service, overrides) {
 // Exercise the actual settings.get handler, QML payload and status normalization.
 {
   const svc = createServiceSimulator();
-  const snapshot = {state: "connected", superStrictMode: true, superStrictState: "protected", capabilities: {superStrict: true}};
+  const snapshot = {state: "connected", revision: "rev-strict", superStrictMode: true, superStrictState: "protected", capabilities: {superStrict: true}};
   assert.strictEqual(Model.normalizeSnapshot(snapshot).superStrictState, "protected");
   for (const change of [{state: "disconnected"}, {capabilities: {superStrict: "true"}}, {superStrictState: "unknown"}])
     assert.strictEqual(Model.normalizeSnapshot({...snapshot, ...change}).superStrictState, "unverified");
   assert.strictEqual(Model.normalizeSnapshot({...snapshot, superStrictState: "network_blocked"}).superStrictState, "network_blocked");
-  const saved = {mtu: 1420, bypassRussianTraffic: true, routeExcludeAddress: ["192.168.0.0/16"]};
+  const saved = {mtu: 1420, strictDns: true, bypassRussianTraffic: true, routeExcludeAddress: ["192.168.0.0/16"]};
   svc.handleResponse(svc.getSettings(), false, saved);
   const legacy = createSettingsViewSim(svc);
   legacy.superStrictVal = true;

@@ -14,6 +14,8 @@ Item {
   property string saveNotice: ""
   property bool noticeError: false
   property bool pending: false
+  readonly property bool reading: !!(service && service.settingsRead)
+  readonly property bool canEdit: !!(service && service.hasCurrentSettings() && !pending)
   readonly property var viewport: {
     var owner = parent
     while (owner && owner.objectName !== "vpnContentViewport") owner = owner.parent
@@ -67,7 +69,10 @@ Item {
     return root.tr("settings.superStrictUnverified") + "\n" + hint
   }
   property bool strictRouteVal: (service && service.settingsData) ? service.settingsData.strictRoute : false
-  property bool strictDnsVal: (service && service.settingsData) ? service.settingsData.strictDns : false
+  // A missing draft means "keep the backend value", including when enabled.
+  property var strictDnsChange: null
+  readonly property bool strictDnsVal: root.strictDnsChange !== null ? root.strictDnsChange
+    : !!(service && service.settingsData && service.settingsData.strictDns)
   property var dnsModeVal: savedDnsMode()
   readonly property string dnsModeText: root.tr(root.dnsModeVal === null ? "settings.dnsMode.resetDefault"
     : ({vpn_only: "settings.dnsMode.vpnOnly", smart: "settings.dnsMode.smart", direct: "settings.dnsMode.direct", custom: "settings.dnsMode.custom"})[root.dnsModeVal] || "protocol.unknown")
@@ -118,11 +123,13 @@ Item {
       mtu: Model.validateMtu(root.mtuVal),
       ipv6Enabled: root.ipv6Val,
       strictRoute: root.strictRouteVal,
-      strictDns: root.strictDnsVal,
       bypassRussianTraffic: root.bypassRuVal,
       blockAds: root.blockAdsVal,
       routeExcludeAddress: cidrArray
     }
+    if (typeof root.strictDnsChange === "boolean" && !root.superStrictVal &&
+        root.service && root.service.settingsData && root.strictDnsChange !== root.service.settingsData.strictDns)
+      payload.strictDns = root.strictDnsChange
     // Omit unavailable protection rather than resubmitting an unsupported true
     // value or silently disabling an existing safety preference.
     if (root.superStrictVal !== root.savedSuperStrict && (root.hasSuperStrictCap || root.savedSuperStrict))
@@ -140,7 +147,7 @@ Item {
     root.ipv6Val = data.ipv6Enabled
     root.superStrictVal = data.superStrictMode === true
     root.strictRouteVal = data.strictRoute
-    root.strictDnsVal = data.strictDns
+    root.strictDnsChange = null
     root.bypassRuVal = data.bypassRussianTraffic
     root.blockAdsVal = data.blockAds
     root.dnsLeakVal = data.dnsLeakLockdown
@@ -151,11 +158,14 @@ Item {
 
   Connections {
     target: root.service
-    function onSettingsDataChanged() { root.resetDraft() }
+    function onSettingsDataChanged() {
+      root.resetDraft()
+      if (!root.pending) { root.saveNotice = ""; root.noticeError = false }
+    }
   }
 
   function submit() {
-    if (!root.service || root.pending) return
+    if (!root.canEdit) return
     feedback.reveal()
     var mtu = Number(mtuInput.text)
     if (!/^\d+$/.test(mtuInput.text) || mtu < 576 || mtu > 9000) {
@@ -167,7 +177,8 @@ Item {
       root.pending = false; root.saveNotice = "settings.saved"
     }, function(err) {
       root.pending = false; root.noticeError = true
-      root.saveNotice = err && err.code === "invalid_argument" ? "settings.invalid" : "form.failed"
+      root.saveNotice = err && err.code === "invalid_argument" ? "settings.invalid"
+        : err && err.code === "conflict" ? "error.conflict" : "form.failed"
     })
   }
 
@@ -188,8 +199,21 @@ Item {
       onDismissed: root.saveNotice = ""
     }
 
+    Text {
+      visible: !root.pending && !root.canEdit && !root.saveNotice
+      width: parent.width
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      text: root.reading || (root.service && root.service.settingsSaving) ? root.tr("list.loading")
+        : root.service && root.service.lastErrorMethod === "settings.get" ? root.service.lastErrorText : root.tr("error.conflict")
+      color: Commons.Color.popups.text
+      font.family: Commons.Style.font.family
+      font.pixelSize: Commons.Style.font.bodySmall
+    }
+
     // Network & Engine Settings Card
     Ui.BorderSurface {
+      visible: root.canEdit || root.pending
       width: parent.width
       height: settingsGrid.implicitHeight + Commons.Style.space(24)
       radius: Commons.Style.cornerRadius
@@ -198,7 +222,7 @@ Item {
 
       Column {
         id: settingsGrid
-        enabled: !root.pending
+        enabled: root.canEdit
         anchors.fill: parent
         anchors.margins: Commons.Style.space(12)
         spacing: Commons.Style.space(10)
@@ -254,11 +278,12 @@ Item {
         }
 
         Toggle {
+          objectName: "vpnStrictDnsToggle"
           width: parent.width
           label: root.tr("settings.strictDns")
           enabled: !root.superStrictVal
           checked: root.strictDnsVal
-          onToggled: function(val) { root.strictDnsVal = val }
+          onToggled: function(val) { root.strictDnsChange = val }
         }
 
         Toggle {
@@ -413,15 +438,22 @@ Item {
         objectName: "vpnSettingsSave"
         text: root.tr("settings.save")
         variant: "primary"
-        enabled: !root.pending
+        enabled: root.canEdit
         busy: root.pending
         onClicked: root.submit()
       }
       Button {
         objectName: "vpnSettingsRevert"
-        text: root.tr("settings.revert")
-        enabled: !root.pending
-        onClicked: { root.resetDraft(); root.saveNotice = "settings.reverted"; root.noticeError = false }
+        text: root.tr(root.canEdit || root.pending ? "settings.revert" : "action.refresh")
+        enabled: !!root.service && !root.pending && !root.reading && !root.service.settingsSaving
+        onClicked: {
+          if (!root.canEdit) {
+            root.saveNotice = ""
+            root.service.getSettings()
+            return
+          }
+          root.resetDraft(); root.saveNotice = "settings.reverted"; root.noticeError = false
+        }
       }
     }
   }

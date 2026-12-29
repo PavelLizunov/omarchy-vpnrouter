@@ -25,7 +25,9 @@ or a status-only prototype. Current architecture and limitations are recorded in
 - Preserve configured process-name casing and Core routing semantics.
 - No sudo password fields, NOPASSWD, root shell or implicit network downloads
   from QML. The bundled backend package in backend/ is installed only on an
-  explicit click, through `bin/vpnrouter-backend install` (pkexec pacman -U).
+  explicit click through `bin/vpnrouter-backend install` and the root-managed
+  installer. Never pass a plugin path directly to privileged pacman. An offline
+  bundle needs independent system approval and the restricted runtime policy.
 - No live shell restart, plugin activation, VPN connection or route mutation.
 - omarchy-test is authorized for isolated exact-SHA tests and per-user SDK only.
 - harness-test is control plane: no platform SDK installation/heavy builds here.
