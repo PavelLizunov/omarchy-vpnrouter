@@ -156,18 +156,9 @@ Item {
   property var profiles: []
   property var rules: ({ text: "", priority: "toggles_first" })
   property var customConfigs: []
-  property var settingsData: ({
-    mtu: 1420,
-    ipv6Enabled: false,
-    strictRoute: false,
-    superStrictMode: false,
-    strictDns: false,
-    dnsMode: "vpn_only",
-    bypassRussianTraffic: true,
-    blockAds: false,
-    dnsLeakLockdown: false,
-    routeExcludeAddress: []
-  })
+  property var settingsData: null
+  property var settingsRead: null
+  property bool settingsSaving: false
   property var diagnosticsItems: []
   property string diagnosticsExportPath: ""
 
@@ -468,6 +459,9 @@ Item {
     root.helperPresent = true
     root.backendMissing = false
     root.snapshotLoaded = false
+    root.settingsData = null
+    root.settingsRead = null
+    root.settingsSaving = false
     root.starting = false
     // Starting a wrapper is not a successful handshake.
     Qt.callLater(function() {
@@ -494,6 +488,9 @@ Item {
     root.serversLoaded = false
     root.subscriptionsLoaded = false
     root.snapshotLoaded = false
+    root.settingsData = null
+    root.settingsRead = null
+    root.settingsSaving = false
     root.busy = false
     root.activeOperation = ""
     root.activeRequestId = ""
@@ -541,7 +538,7 @@ Item {
   // backend/ ships the vpnrouter-headless Arch package; installing it runs only
   // on an explicit click and asks for the password through the shell's polkit agent.
   readonly property string backendToolPath: Qt.resolvedUrl("bin/vpnrouter-backend").toString().replace("file://", "")
-  property string backendInstallState: "unknown" // unknown|unbundled|missing|outdated|current|installing
+  property string backendInstallState: "unknown" // unknown|unbundled|missing|outdated|approval_required|current|installing
   property string bundledBackendVersion: ""
   property string installedBackendVersion: ""
   property string backendInstallError: ""
@@ -556,26 +553,42 @@ Item {
   Process {
     id: backendInstallProc
     command: [root.backendToolPath, "install"]
-    stderr: StdioCollector { id: backendInstallStderr }
-    onExited: function(exitCode) { root.bundledBackendInstalled(exitCode, backendInstallStderr.text) }
+    onStarted: installStartDeadline.stop()
+    onExited: function(exitCode) {
+      if (root && root.backendInstallState === "installing") root.bundledBackendInstalled(exitCode)
+    }
+  }
+
+  Timer {
+    id: installStartDeadline
+    interval: root.startDeadlineMs
+    onTriggered: {
+      if (root.backendInstallState !== "installing") return
+      backendInstallProc.running = false
+      if (root.backendInstallState === "installing") root.bundledBackendInstalled(1)
+    }
   }
 
   function checkBundledBackend() {
-    if (root.processDisabled || backendCheckProc.running || backendInstallProc.running) return
+    if (root.processDisabled || backendCheckProc.running || backendInstallProc.running ||
+        root.backendInstallState === "installing") return
     backendCheckProc.running = true
   }
 
   function applyBundledBackendCheck(text) {
     var result = null
     try { result = JSON.parse(String(text).trim()) } catch (e) { return }
-    if (!result || typeof result.state !== "string") return
+    if (!result || ["unbundled", "approval_required", "missing", "outdated", "current"].indexOf(result.state) < 0) return
     root.bundledBackendVersion = result.bundled || ""
     root.installedBackendVersion = result.installed || ""
     if (root.backendInstallState !== "installing") root.backendInstallState = result.state
+    if (result.state === "current") root.backendInstallError = ""
   }
 
   function installBundledBackend() {
-    if (root.processDisabled || !root.canInstallBackend || backendInstallProc.running) return
+    if (root.processDisabled || !root.canInstallBackend || backendInstallProc.running ||
+        root.isConnected || root.isConnecting || root.isDisconnecting || root.unconfirmedTunnel ||
+        root.queuedConnection || root.selectingServer || root.controlPending || root.busy) return
     root.backendInstallError = ""
     root.backendInstallState = "installing"
     // The running helper belongs to the old package. Let it stop its sing-box
@@ -598,16 +611,18 @@ Item {
         root.bundledBackendInstalled(1, root.tr("error.stopFailed"))
         return
       }
+      installStartDeadline.restart()
       backendInstallProc.running = true
     }
   }
 
-  function bundledBackendInstalled(exitCode, stderrText) {
+  function bundledBackendInstalled(exitCode, stopError) {
+    installStartDeadline.stop()
     root.backendInstallState = "unknown"
     // 126: the password prompt was dismissed; leave the previous state silently.
     if (exitCode !== 0 && exitCode !== 126) {
-      var lines = String(stderrText || "").trim().split("\n")
-      root.backendInstallError = lines[lines.length - 1] || ("exit " + exitCode)
+      // Never render arbitrary installer output in the desktop shell.
+      root.backendInstallError = stopError || root.tr(exitCode === 3 ? "backend.approvalRequired" : "backend.verifyInstall")
     }
     checkBundledBackend()
     root._shuttingDown = false
@@ -724,6 +739,7 @@ Item {
   function applySnapshot(data) {
     var norm = Model.normalizeSnapshot(data)
     root.state = norm.state
+    if (norm.revision !== root.revision) root.settingsData = null
     root.revision = norm.revision
     root.backendVersion = norm.backendVersion
     root.activeServer = norm.activeServer
@@ -813,7 +829,7 @@ Item {
     // Match backend budgets: connect has 60 s launch + 20 s warmup + teardown;
     // disconnect may wait for the lifecycle gate and then stop the core.
     var timeoutDuration = customTimeoutMs || ({ connect: 100000, disconnect: 35000,
-      "servers.autoSelect": 100000, "servers.autoConnect": 250000,
+      "servers.select": 60000, "servers.autoSelect": 100000, "servers.autoConnect": 250000,
       "servers.verify": 20000, "free.verify": 20000 })[method] || root.requestDeadlineMs
     if (!customTimeoutMs && method === "subscriptions.refresh")
       timeoutDuration = Math.min(1800000, Math.max(30000, (originalParams.id ? 1 : root.subscriptionsTotal || 1) * 20000))
@@ -866,6 +882,7 @@ Item {
       method: method,
       params: originalParams,
       needsRevision: hasRevision,
+      settingsRevision: method === "settings.set" ? params.revision : null,
       onDone: onDone,
       onError: onError,
       isUrgent: false,
@@ -891,6 +908,13 @@ Item {
     if (!backendProc.running && !fakeBackend) return
     var next = root._requestQueue.dequeueNext()
     if (!next) return
+    // Never rebase a queued Settings draft onto a newer configuration.
+    if (next.method === "settings.set" && (!root.settingsData || next.settingsRevision !== root.revision)) {
+      root._requestQueue.clearActive()
+      if (next.onError) next.onError({ code: "conflict" })
+      root.pumpQueue()
+      return
+    }
 
     root.activeRequestId = next.id
     root.activeOperation = next.method
@@ -1395,37 +1419,79 @@ Item {
   }
 
   // Settings
+  function hasCurrentSettings() {
+    return !!(root.snapshotLoaded && root.revision && root.settingsData &&
+      root.settingsData.revision === root.revision && !root.settingsRead && !root.settingsSaving)
+  }
+
   function getSettings(onDone, onError) {
-    return sendRequest("settings.get", {}, function(res) {
-      if (res) {
-        root.settingsData = {
-          mtu: res.mtu !== undefined ? res.mtu : 1420,
-          ipv6Enabled: res.ipv6Enabled === true,
-          strictRoute: res.strictRoute === true,
-          superStrictMode: res.superStrictMode === true,
-          strictDns: res.strictDns === true,
-          dnsMode: res.dnsMode || "vpn_only",
-          dnsModeOverride: res.dnsModeOverride !== undefined ? res.dnsModeOverride : (res.dnsMode || "vpn_only"),
-          dnsModeSemantics: res.dnsModeSemantics || null,
-          bypassRussianTraffic: res.bypassRussianTraffic !== false,
-          blockAds: res.blockAds === true,
-          dnsLeakLockdown: res.dnsLeakLockdown === true,
-          routeExcludeAddress: Array.isArray(res.routeExcludeAddress) ? res.routeExcludeAddress : []
-        }
+    // Protocol v1 omits the revision on settings.get. Discard a read if
+    // another one supersedes it or the session changes while it is pending.
+    var read = { revision: root.revision }
+    root.settingsRead = read
+    root.settingsData = null
+    function failed(err) {
+      if (root.settingsRead === read) {
+        root.settingsRead = null
+        if (!onError) root.setLastError(err.messageKey || root.errorTranslationKey(err.code) || "error.generic", [], "", "settings.get")
       }
+      if (onError) onError(err)
+    }
+    return sendRequest("settings.get", {}, function(res) {
+      if (root.settingsRead !== read) return failed({ code: "cancelled" })
+      if (!root.snapshotLoaded || !read.revision || root.revision !== read.revision)
+        return failed({ code: "conflict" })
+      if (!res || typeof res.strictDns !== "boolean")
+        return failed({ code: "invalid_request", messageKey: "error.protocol" })
+      root.settingsData = {
+        revision: read.revision,
+        mtu: res.mtu !== undefined ? res.mtu : 1420,
+        ipv6Enabled: res.ipv6Enabled === true,
+        strictRoute: res.strictRoute === true,
+        superStrictMode: res.superStrictMode === true,
+        strictDns: res.strictDns,
+        dnsMode: res.dnsMode || "vpn_only",
+        dnsModeOverride: res.dnsModeOverride !== undefined ? res.dnsModeOverride : (res.dnsMode || "vpn_only"),
+        dnsModeSemantics: res.dnsModeSemantics || null,
+        bypassRussianTraffic: res.bypassRussianTraffic !== false,
+        blockAds: res.blockAds === true,
+        dnsLeakLockdown: res.dnsLeakLockdown === true,
+        routeExcludeAddress: Array.isArray(res.routeExcludeAddress) ? res.routeExcludeAddress : []
+      }
+      root.settingsRead = null
       if (onDone) onDone(root.settingsData)
-    }, onError)
+    }, failed)
   }
 
   function setSettings(values, onDone, onError) {
+    if (!root.hasCurrentSettings()) {
+      if (onError) onError({ code: root.settingsSaving ? "busy" : "conflict" })
+      return null
+    }
+    var expectedStrictDns = values.strictDns === undefined ? root.settingsData.strictDns : values.strictDns
+    root.settingsSaving = true
+    function failed(err) {
+      root.settingsSaving = false
+      if (err.code === "conflict") root.settingsData = null
+      if (onError) onError(err)
+      else root.setLastError(err.messageKey || root.errorTranslationKey(err.code) || "form.failed", [], "", "settings.set")
+    }
     return sendRequest("settings.set", {
-      revision: root.revision,
+      revision: root.settingsData.revision,
       values: values
     }, function(res) {
+      if (!res || !res.revision || typeof res.revision !== "string") {
+        root.settingsData = null
+        return failed({ code: "invalid_request", messageKey: "error.protocol" })
+      }
       applySnapshot(res)
-      getSettings()
-      if (onDone) onDone(res)
-    }, onError)
+      getSettings(function(saved) {
+        if (saved.strictDns !== expectedStrictDns)
+          return failed({ code: "conflict" })
+        root.settingsSaving = false
+        if (onDone) onDone(res)
+      }, failed)
+    }, failed)
   }
 
   // Diagnostics

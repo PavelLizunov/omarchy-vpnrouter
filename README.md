@@ -5,11 +5,9 @@ Native QML panel and bar widget for VPNRouter, running inside the Omarchy shell.
 
 [Русский](README.ru.md) · [Releases](https://github.com/PavelLizunov/omarchy-vpnrouter/releases) · [Current status](plans/current-status.md)
 
-Plugin **2.51.4-r2** includes VPNRouter Headless and sing-box-vpnctl
-**1.14.7-vpnctl.1** in a separately versioned [Arch package](backend/bundle.json).
-Follow the [upgrade steps](docs/guide.md#upgrading-an-existing-installation)
-if you previously installed a plugin-local backend with `setup --backend-dir`.
-Then refresh the subscription to load any DNSTT profiles the provider offers.
+[Version **2.53.0-r3**](docs/releases/2.53.0-r3.md) preserves your Strict DNS
+choice when you save other settings. Update the [Arch package](backend/bundle.json)
+as well as the plugin to apply the new installation and runtime permissions.
 
 The plugin runs **unsandboxed inside the shared `omarchy-shell` process with your
 user permissions**. Its code and dependencies have that same access; Marketplace
@@ -23,16 +21,21 @@ Requires Omarchy Quattro on x86_64.
 omarchy plugin add https://github.com/PavelLizunov/omarchy-vpnrouter --enable
 ```
 
-Then click the bar icon and press **Install VPN component**. The plugin ships the
-`vpnrouter-headless` Arch package in [backend/](backend/bundle.json); the button
-verifies its checksum and installs it with `pkexec pacman -U`, so the shell asks
-for your password once. After `omarchy plugin update io.github.pavellizunov.vpnrouter`
-the panel offers **Update VPN component** when the bundled package is newer.
-Settings and subscriptions in `~/.config/vpnrouter` are kept.
+First have an administrator install the trusted, restricted `vpnrouter-headless`
+system package separately. Desktop use of its network runtime requires an
+existing local administrator in `wheel`. Do not grant administrative access
+just to enable VPN use.
 
-The first startup can take about 30 seconds. A backend package upgrade
-disconnects the VPN. The updater waits for the old helper and aborts if it
-cannot stop. Reconnect after the upgrade.
+For an update the administrator approves the next package digest through
+an independent channel. Reopen the panel, disconnect, press **Update VPN
+component** and confirm in the system prompt. The system installer checks
+a private copy of the archive that the plugin cannot modify. Without approval
+the panel cannot install the update. A checksum from the plugin alone cannot
+authenticate the package.
+
+The first startup can take about 30 seconds. Settings and subscriptions are
+preserved. Reconnect after the upgrade. If you used `setup --backend-dir`,
+follow the [upgrade steps](docs/guide.md#upgrading-an-existing-installation) first.
 
 A copy installed earlier without git must be removed first:
 `omarchy plugin remove io.github.pavellizunov.vpnrouter --yes`.
@@ -66,15 +69,13 @@ plugin-local payload exists. Copying files does not provision sing-box or enable
 VPN connectivity. The optional [local backend setup](docs/guide.md#installation--setup)
 requires Python 3 and a trusted publish directory; setup does not download binaries.
 
-If the service reports missing network permissions, run this once in a terminal:
+If network permissions are missing, reinstall the trusted system package on
+a filesystem supporting extended attributes. Do not assign capabilities by
+hand. Routine connections do not prompt for a password.
 
-```bash
-sudo setcap cap_net_admin,cap_net_raw+ep /usr/lib/vpnrouter-headless/runtime/sing-box
-```
-
-A filesystem without extended attributes cannot retain these permissions; install
-the package on a filesystem that supports them. Use an up-to-date Headless package
-for noninteractive DNS cleanup. Plugin setup and its launcher do not request root.
+Settings can be saved once loaded from the service. Editing another field
+preserves Strict DNS. If the settings have changed in the meantime, press
+Refresh and check the values before saving again.
 
 ## Interface tour
 

@@ -139,7 +139,7 @@ backend показаны дословно. Блокировка трафика �
 
 ### Требования к backend
 
-Пакет Arch `vpnrouter-headless` устанавливает `/usr/lib/vpnrouter-headless/VPNRouter.Headless` и зависимости .NET. Runtime находится в `/usr/lib/vpnrouter-headless/runtime/sing-box`; установочный hook пакета назначает file capabilities. Перед разрешением подключения backend проверяет владельца, права и capabilities runtime. Локальная publish-сборка внутри плагина сама по себе не устанавливает этот системный runtime. Подробности о фильтрации трафика см. в разделе [Суперстрогий режим](../README.ru.md#суперстрогий-режим).
+Пакет Arch `vpnrouter-headless` устанавливает `/usr/lib/vpnrouter-headless/VPNRouter.Headless` и зависимости .NET. Runtime находится в `/usr/lib/vpnrouter-headless/runtime/sing-box`; пакет сначала ограничивает запуск группой администраторов `wheel` и владельцем `root`, затем назначает сетевые права. Порядок независимого подтверждения обновлений описан в [инструкции](../README.ru.md#установка). Перед разрешением подключения backend проверяет владельца, права и capabilities runtime. Локальная publish-сборка внутри плагина сама по себе не устанавливает этот системный runtime. Подробности о фильтрации трафика см. в разделе [Суперстрогий режим](../README.ru.md#суперстрогий-режим).
 
 ---
 
@@ -230,7 +230,7 @@ omarchy plugin enable io.github.pavellizunov.vpnrouter
 новый пакет не удаляет его автоматически.
 
 Установите проверенный пакет Arch по
-[инструкции пакета](https://github.com/PavelLizunov/VPNRouter/blob/dsh/omarchy-n4-lifetime/packaging/arch/README.md#install-and-verify).
+[инструкции пакета](https://github.com/PavelLizunov/VPNRouter/blob/main/packaging/arch/README.md#install-and-verify).
 Пока плагин выключен, распакуйте проверенный коммит по командам установки выше.
 Из установленного каталога плагина выполните `./setup --remove`: старый
 `bin/backend` имеет приоритет над системным пакетом и иначе оставит stdio-режим.

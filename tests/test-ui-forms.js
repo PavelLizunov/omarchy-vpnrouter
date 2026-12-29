@@ -62,9 +62,11 @@ const base = () => ({pending: false, tr: key => key});
 }
 {
   const mtu = input('abc'), cidr = input('bad subnet\n2001:db8::/32'); let values, done, fail;
-  const root = load('ui/SettingsView.qml', {...base(), mtuVal: 1420, hasDnsLockdownCap: false, service: {
+  const root = load('ui/SettingsView.qml', {...base(), mtuVal: 1420, hasDnsLockdownCap: false, canEdit: false, service: {
     setSettings(payload, ok, error) {values = payload; done = ok; fail = error;}
   }}, {mtuInput: mtu, cidrEdit: cidr});
+  root.submit(); assert.equal(values, undefined); assert.equal(root.saveNotice, undefined);
+  root.canEdit = true;
   root.submit(); assert.equal(values, undefined); assert.equal(root.saveNotice, 'settings.invalidMtu');
   for (const invalid of ['', '575', '9001', '1400.5', '1e3']) {mtu.text = invalid; root.submit(); assert.equal(values, undefined);}
   mtu.text = '1400'; root.submit(); assert.equal(values.mtu, 1400);

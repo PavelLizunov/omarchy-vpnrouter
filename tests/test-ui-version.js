@@ -36,5 +36,14 @@ if (released.includes(tag)) {
 }
 if (process.env.GITHUB_REF_TYPE === 'tag') {
   assert.equal(process.env.GITHUB_REF_NAME, tag, 'Release tag must match manifest.json version');
+  const bundle = JSON.parse(fs.readFileSync(path.join(repo, 'backend/bundle.json'), 'utf8'));
+  assert.equal(bundle.installPolicy, 'restricted-v1', 'Import the coordinated restricted Arch package before release');
+  assert(Number.isSafeInteger(bundle.ciRun) && bundle.ciRun > 0 && !bundle.localBuild,
+    'Replace the private build with the verified main-branch Arch artifact before release');
+  assert.match(bundle.version, /^0\.1\.0\.r[1-9]\d*\.g[a-f0-9]{7}-[1-9]\d*$/);
+  assert.equal(bundle.package, `vpnrouter-headless-${bundle.version}-x86_64.pkg.tar.zst`);
+  const pkg = path.join(repo, 'backend', bundle.package);
+  assert(fs.lstatSync(pkg).isFile(), 'An ordinary package file is required');
+  assert.equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(pkg)).digest('hex'), bundle.sha256);
 }
 console.log(`PASS: plugin ${version} has a distinct runtime identity; latest release is ${latest}`);
