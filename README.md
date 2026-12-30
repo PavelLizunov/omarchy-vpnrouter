@@ -1,13 +1,14 @@
 # VPNRouter for Omarchy Quattro
 
 Native QML panel and bar widget for VPNRouter, running inside the Omarchy shell.
-**Development draft; full Linux feature parity is not yet verified.**
+Some Linux desktop features are still unavailable. See [known limits](plans/current-status.md).
 
 [Русский](README.ru.md) · [Releases](https://github.com/PavelLizunov/omarchy-vpnrouter/releases) · [Current status](plans/current-status.md)
 
-[Version **2.53.0-r3**](docs/releases/2.53.0-r3.md) preserves your Strict DNS
-choice when you save other settings. Update the [Arch package](backend/bundle.json)
-as well as the plugin to apply the new installation and runtime permissions.
+[Version **2.54.1**](docs/releases/2.54.1.md) updates the service that
+manages your VPN connection. AmneziaWG profiles can share an address and
+port while keeping distinct settings. Update both the panel and the
+[Arch package](backend/bundle.json), then reconnect.
 
 The plugin runs **unsandboxed inside the shared `omarchy-shell` process with your
 user permissions**. Its code and dependencies have that same access; Marketplace

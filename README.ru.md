@@ -1,13 +1,10 @@
 # VPNRouter для Omarchy Quattro
 
 Нативная QML-панель и виджет VPNRouter внутри оболочки Omarchy.
-**Черновик разработки; полный паритет функций Linux пока не подтверждён.**
 
 [English](README.md) · [Релизы](https://github.com/PavelLizunov/omarchy-vpnrouter/releases) · [Текущий статус](plans/current-status.md)
 
-[Версия **2.53.0-r3**](docs/releases/2.53.0-r3.md) сохраняет выбранный режим
-строгого DNS при изменении других настроек. Чтобы заработали новые правила
-установки и запуска, обновите и плагин, и [системный пакет Arch](backend/bundle.json).
+[**VPNRouter 2.54.1**](docs/releases/2.54.1.md) · [vpnrouter-headless 0.1.0.r246.gafa00ba-1](backend/bundle.json) · [Linux feature limits](README.md#limits)
 
 Плагин работает **без песочницы внутри общего процесса `omarchy-shell` с правами
 вашего пользователя**. Такой же доступ получают его код и зависимости; проверка
