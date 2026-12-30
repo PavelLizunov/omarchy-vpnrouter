@@ -1,9 +1,9 @@
 {
   "installPolicy": "restricted-v1",
-  "package": "vpnrouter-headless-0.1.0.r241.gd0fc1c4-1-x86_64.pkg.tar.zst",
-  "version": "0.1.0.r241.gd0fc1c4-1",
-  "sha256": "14aab736d8414144ff0130b88d6a2e064ce003b325620b9a972ba8f0aa686545",
+  "package": "vpnrouter-headless-0.1.0.r246.gafa00ba-1-x86_64.pkg.tar.zst",
+  "version": "0.1.0.r246.gafa00ba-1",
+  "sha256": "f77b975c8e39057dda081821926f9470614ef09f886e2b8a6c268628d375b091",
   "source": "https://github.com/PavelLizunov/VPNRouter",
-  "sourceCommit": "d0fc1c44b37e6b6fb6af5671885e0b23bae0ad15",
-  "ciRun": 52527644873
+  "sourceCommit": "afa00ba8b44858eb8a34ed634face8250e3d0c50",
+  "ciRun": 52850458231
 }
