@@ -197,30 +197,36 @@ Rectangle {
       var nav=fixture.find(consumer,function(x){return x.objectName==="vpnSectionHeader"})
       return [frame.x,frame.y,frame.width,frame.height,nav.x,nav.y]
     }
-    function visibleNotice(key) {
+    function visibleNotice(key,args) {
       var ink=fixture.find(consumer,function(x){return x.visible && x.objectName==="vpnNoticeText"})
       if(ink) equal(String(ink.color),String(Commons.Color.popups.text),"Notice body uses popup text, including errors")
-      var text=backend.tr(key)
+      var text=backend.tr(key,args)
       var notice=fixture.find(consumer,function(x){return x.visible && x.objectName==="vpnNoticeText" && x.text===text})
       expect(notice!==null,"Visible notice "+key)
       var view=byName("vpnContentViewport"),point=notice.mapToItem(view,0,0)
       expect(point.y>=-1 && point.y+notice.height<=view.height+1,"Feedback is inside visible viewport: "+key+" y="+point.y)
     }
-    function handledFailure(p,key) {
+    function handledFailure(p,key,args) {
       expect(!p.pending,"Rejected form is no longer pending")
       equal(backend.activeOperation,"","Rejected request releases controls")
       equal(backend.lastError,"","Handled error has no duplicate global notice")
       var notices=fixture.all(consumer,function(x){return x.visible && x.objectName==="vpnNoticeText" && x.text.length>0},[])
       equal(notices.length,1,"Handled error has one visible notice")
-      visibleNotice(key)
+      visibleNotice(key,args)
     }
     function subscriptions() {
       go("subscriptions");var p=page("Subscriptions")
       click(button(p,"subscriptions.addTitle"));expect(p.showAddForm)
       var name=field(p,"subscriptions.namePlaceholder"),url=field(p,"subscriptions.urlPlaceholder")
       url.focusInput();keyClick(Qt.Key_Tab);wait(5);keyClick(Qt.Key_Tab);wait(5);expect(name.activeFocus,"Tab URL → eye → optional name")
-      var before=count("subscriptions.add");activate(name);equal(count("subscriptions.add"),before);visibleNotice("form.required")
-      fill(name,"Fixture subscription");fill(url,"not-a-url");activate(name);equal(count("subscriptions.add"),before);visibleNotice("subscriptions.invalidUrl");expect(p.showAddForm)
+      var before=count("subscriptions.add");activate(name);equal(count("subscriptions.add"),before);visibleNotice("subscriptions.missingUrl")
+      fill(name,"Fixture subscription");fill(url,"not-a-url");activate(name);equal(count("subscriptions.add"),before);visibleNotice("subscriptions.urlScheme");expect(p.showAddForm)
+      for (var pair of [["https://","subscriptions.invalidUrl"],["https://bad host/private","subscriptions.urlSpace"],
+                        ["https://example.invalid/"+"x".repeat(2048),"subscriptions.urlLong"]]) {
+        fill(url,pair[0]);activate(name);equal(count("subscriptions.add"),before);visibleNotice(pair[1])
+        equal(url.echoMode,TextInput.Password);equal(url.text,pair[0])
+      }
+      fill(url,"not-a-url")
       equal(url.echoMode,TextInput.Password);url.forceActiveFocus();keyClick(Qt.Key_Tab);wait(5);keyClick(Qt.Key_Space);wait(5);equal(url.echoMode,TextInput.Normal,"Eye keyboard reveals")
       keyClick(Qt.Key_Return);wait(5);equal(url.echoMode,TextInput.Password)
       click(button(p,"action.cancel"));expect(!p.showAddForm);equal(url.text,"");equal(name.text,"");expect(!url.showPassword)
@@ -377,7 +383,12 @@ Rectangle {
     }
     function rules() {
       go("rules");var p=page("Rules"),area=byName("vpnRulesEditor")
-      fill(area,"invalid rule");fixture.holdMethod="rules.set";keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending);fixture.release(true);wait(45);handledFailure(p,"rules.invalid");equal(area.text,"invalid rule")
+      fill(area,"invalid rule");fixture.holdMethod="rules.set";keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending);fixture.release(true);wait(45);handledFailure(p,"rules.fields",[1]);equal(area.text,"invalid rule")
+      var issue=byName("vpnRuleIssue")
+      expect(issue.mapToItem(area,0,0).y>=area.height,"A rejected rule is explained below its editor")
+      fill(area,"# note\n! proxy domain example.org\nwrong domain sample.invalid")
+      fixture.failNext="rules.set";activate(button(p,"rules.saveBtn"));handledFailure(p,"rules.action",[3])
+      fill(area,"invalid rule")
       go("profiles");go("rules")
       equal(area.text,"invalid rule","A rejected draft survives navigation")
       var saved=fixture.rulesText
@@ -433,7 +444,7 @@ Rectangle {
       fill(mtu,"1420")
       expect(!p.dirty && p.changedElsewhere && !p.canWrite,"Undo cannot reapply a stale packet size")
       p.submit();equal(count("settings.set"),writes)
-      activate(button(p,"settings.discardDraft"));equal(mtu.text,"1450")
+      activate(button(byName("vpnSettingsActions"),"settings.discardDraft"));equal(mtu.text,"1450")
       fixture.savedSettings=Object.assign({},fixture.savedSettings,{mtu:1420})
       backend.getSettings();wait(50);equal(mtu.text,"1420")
       fill(mtu,"1400");fill(cidr,"bad subnet");fixture.holdMethod="settings.set";keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending);fixture.release(true);wait(45);handledFailure(p,"settings.invalid");equal(cidr.text,"bad subnet");equal(fixture.lastParams.values.routeExcludeAddress[0],"bad subnet","No silently discarded CIDR")
@@ -441,21 +452,21 @@ Rectangle {
       var editable=toggles.filter(function(x){return x.enabled})
       for(var i=editable.length-1;i>=0;i--) activate(editable[i],Qt.Key_Space)
       expect(!toggles.some(function(x){return x.visible && (x.label===backend.tr("settings.killSwitch") || x.label===backend.tr("settings.dnsLeak"))}),"Unsupported switches are not presented as choices")
-      activate(button(p,"settings.revert"));equal(mtu.text,"1420");equal(cidr.text,"192.168.0.0/16");expect(!p.ipv6Val && !p.strictDnsVal)
+      activate(button(byName("vpnSettingsActions"),"settings.revert"));equal(mtu.text,"1420");equal(cidr.text,"192.168.0.0/16");expect(!p.ipv6Val && !p.strictDnsVal)
       expect(editable[0].checked===false,"Toggle binding survives edit/revert")
       visibleNotice("settings.reverted")
       fill(mtu,"1400");fill(cidr,"10.0.0.0/8\n2001:db8::/32");activate(editable[0],Qt.Key_Space)
-      fixture.holdMethod="settings.set";activate(button(p,"settings.save"));expect(p.pending);fixture.release(false);wait(45)
+      fixture.holdMethod="settings.set";activate(button(byName("vpnSettingsActions"),"settings.save"));expect(p.pending);fixture.release(false);wait(45)
       equal(fixture.savedSettings.mtu,1400);expect(fixture.savedSettings.ipv6Enabled);equal(fixture.savedSettings.routeExcludeAddress.length,2);equal(cidr.text,"10.0.0.0/8\n2001:db8::/32");visibleNotice("settings.saved")
-      activate(editable[0],Qt.Key_Space);expect(!p.ipv6Val);activate(button(p,"settings.revert"));expect(p.ipv6Val && editable[0].checked,"Revert uses newly saved values")
+      activate(editable[0],Qt.Key_Space);expect(!p.ipv6Val);activate(button(byName("vpnSettingsActions"),"settings.revert"));expect(p.ipv6Val && editable[0].checked,"Revert uses newly saved values")
       var strict=byName("vpnSuperStrictToggle")
       activate(strict,Qt.Key_Space);expect(strict.checked);expect(!fixture.savedSettings.superStrictMode)
-      activate(button(p,"settings.save"));wait(45);expect(fixture.savedSettings.superStrictMode)
+      activate(button(byName("vpnSettingsActions"),"settings.save"));wait(45);expect(fixture.savedSettings.superStrictMode)
       expect(strict.description.indexOf(backend.tr("settings.superStrictBlocked"))>=0)
       expect(!cidr.enabled)
       expect(backend.superStrictMode)
       equal(backend.superStrictState,"network_blocked")
-      activate(strict,Qt.Key_Space);activate(button(p,"settings.save"));wait(45)
+      activate(strict,Qt.Key_Space);activate(button(byName("vpnSettingsActions"),"settings.save"));wait(45)
       equal(fixture.savedSettings.superStrictMode,false);equal(fixture.savedSettings.routeExcludeAddress.length,2)
       // A previously saved enabled value is not known until the next read completes.
       fixture.savedSettings=Object.assign({},fixture.savedSettings,{strictDns:true})
@@ -482,7 +493,7 @@ Rectangle {
       activate(dns,Qt.Key_Space);activate(save);expect(fixture.savedSettings.strictDns && dns.checked)
       fixture.failNext="settings.get";go("settings")
       expect(!save.enabled && !p.reading,"Failed refresh invalidates the previous settings")
-      activate(button(p,"action.refresh"));expect(save.enabled && dns.checked,"Successful retry restores editing")
+      activate(button(byName("vpnSettingsActions"),"action.refresh"));expect(save.enabled && dns.checked,"Successful retry restores editing")
       console.log("QML_PASS settings real-typing invalid-mtu cidr-no-loss backend-rejection all-editable-toggles revert bindings pending saved ipv6-cidr")
     }
     function routing() {
@@ -663,7 +674,7 @@ Rectangle {
     function pointerForms() {
       fixture.subscriptions=[]
       go("subscriptions");var p=page("Subscriptions")
-      click(button(p,"subscriptions.addTitle"));editingLayout(p,"subscriptions.empty");click(button(p,"action.add"));visibleNotice("form.required")
+      click(button(p,"subscriptions.addTitle"));editingLayout(p,"subscriptions.empty");click(button(p,"action.add"));visibleNotice("subscriptions.missingUrl")
       fill(field(p,"subscriptions.namePlaceholder"),"Pointer fixture");fill(field(p,"subscriptions.urlPlaceholder"),"https://example.invalid/sub")
       click(button(p,"action.add"));expect(!p.showAddForm);visibleNotice("subscriptions.added")
       click(button(p,"subscriptions.addTitle"));click(button(p,"action.cancel"));expect(!p.showAddForm);expect(button(p,"subscriptions.addTitle").activeFocus,"Cancel returns focus to Add Subscription")
@@ -676,7 +687,7 @@ Rectangle {
       go("custom");p=page("CustomConfig");click(button(p,"custom.addTitle"));editingLayout(p,"custom.empty");fill(field(p,"custom.nameLabel"),"Pointer config");fill(byName("vpnCustomJson"),"{}")
       click(button(p,"action.import"));expect(!p.showImportForm);click(button(p,"custom.addTitle"));click(button(p,"action.cancel"));expect(!p.showImportForm);expect(button(p,"custom.addTitle").activeFocus,"Cancel returns focus to Import Configuration")
       go("rules");p=page("Rules");click(button(p,"rules.saveBtn"));visibleNotice("rules.saved");fill(byName("vpnRulesEditor"),'{"rules":[]}');click(button(p,"rules.importBtn"));visibleNotice("rules.importedSuccess");click(button(p,"rules.exportBtn"));equal(p.statusNotice,"rules.exportReady")
-      go("settings");p=page("Settings");click(button(p,"settings.save"));visibleNotice("settings.saved");click(button(p,"settings.revert"));visibleNotice("settings.reverted")
+      go("settings");p=byName("vpnSettingsActions");click(button(p,"settings.save"));visibleNotice("settings.saved");click(button(p,"settings.revert"));visibleNotice("settings.reverted")
       go("apps");var group=byName("vpnRoutingChoice"),options=fixture.all(group,function(x){return x.clicked!==undefined && x.selected!==undefined},[])
       click(options[1]);equal(backend.routingMode,"full");click(options[0]);equal(backend.routingMode,"split")
       group=byName("vpnAppRuleChoice");options=fixture.all(group,function(x){return x.clicked!==undefined && x.selected!==undefined},[]);click(options[1]);equal(backend.routingAppsMode,"exclude");click(options[0]);equal(backend.routingAppsMode,"include")
@@ -812,7 +823,7 @@ Rectangle {
       expect(cue(url).visible,"Shift+Tab returns from the eye to the URL input")
       keyClick(Qt.Key_Return);wait(15)
       expect(cue(name).visible,"Enter in URL explicitly focuses optional Name")
-      activate(name);visibleNotice("form.required")
+      activate(name);visibleNotice("subscriptions.missingUrl")
       var notice=fixture.find(p,function(x){return x.objectName==="vpnNoticeText" && x.visible})
       expect(url.activeFocus && cue(url).visible && !cue(notice.parent).visible,"Feedback points directly to the incorrect field")
       keyClick(Qt.Key_Tab);wait(15)
@@ -1066,7 +1077,7 @@ Rectangle {
         consumer.close();consumer.open();wait(25)
         equal(nav.contentY,0,"Fresh Home open resets the inner scroll position")
         inside(byName("vpnTab-settings"),nav,"Settings entry "+size[1])
-        go("settings");inside(byName("vpnSettingsSave"),byName("vpnContentViewport"),"Save "+size[1])
+        go("settings");inside(byName("vpnSettingsSave"),byName("vpnSettingsDock"),"Save "+size[1])
       }
       fixture.servers=[]
       for(var i=0;i<100;i++) fixture.servers.push({id:"row"+i,name:"Server "+i,protocol:"vless",source:"manual",removable:true})
@@ -1105,10 +1116,11 @@ Rectangle {
         for(var fraction of [0,0.5,1]) {
           view.contentY=Math.max(0,view.contentHeight-view.height)*fraction;wait(25)
           for(var action of [save,revert]) {
-            var point=action.mapToItem(view,0,0)
-            expect(point.y>=0 && point.y+action.height<=view.height,"Settings action is visible at every scroll position")
+            var point=action.mapToItem(view.parent,0,0)
+            expect(point.y>=view.y+view.height && point.y+action.height<=view.parent.height,"Settings action stays below the scroll area")
           }
           var y=footer.mapToItem(view,0,0).y
+          expect(view.clip && y>=view.height,"Scrolling content never passes behind the pinned controls")
           if(previousY>=0) expect(Math.abs(y-previousY)<0.1,"Footer stays pinned during scrolling")
           previousY=y
         }
@@ -1132,9 +1144,14 @@ Rectangle {
       expect(ink.mapToItem(view,0,ink.height).y<footer.mapToItem(view,0,0).y,"The footer does not cover the validation tip")
       click(revert)
       backend.lastError=backend.tr("error.timeout");wait(35)
-      var point=save.mapToItem(view,0,0)
-      expect(point.y>=0 && point.y+save.height<=view.height,"A global notice does not displace the footer")
+      var point=save.mapToItem(view.parent,0,0)
+      expect(point.y>=view.y+view.height && point.y+save.height<=view.parent.height,"A global notice does not displace the footer")
       backend.clearLastError()
+      var available=view.height
+      go("rules")
+      expect(!footer.visible && view.height>available,"Other sections reclaim the dock")
+      go("settings")
+      expect(footer.visible && view.height===available,"Returning to settings reserves the action area")
       console.log("QML_PASS settingsFooter fixed-actions top-middle-bottom three-sizes save-pending-revert editor-clearance")
     }
     function errorDetails() {
@@ -1481,7 +1498,7 @@ Rectangle {
       backend.checkDeadlines(Date.now()+2000000);wait(15)
       equal(backend.state,"connected","Stalled requests do not overwrite the reported VPN state")
       var notice=byName("vpnTransportNotice")
-      equal(notice.text,backend.tr("error.transportStalled"),"Connected Home shows the transport failure")
+      equal(notice.text,backend.tr("home.recoverySteps"),"Instructions remain available without a round trip")
       for(var state of ["connecting","disconnecting","connected"]) {
         backend.state=state;wait(15)
         expect(notice.visible,"Transport failure stays visible during "+state)
@@ -1493,16 +1510,20 @@ Rectangle {
       expect(barStateProbe.barTooltip.indexOf(backend.tr("home.stalled"))!==-1,"Tooltip explains why controls are missing")
       expect(!byName("vpnHomeRoutingChoice").enabled,"Stalled transport cannot edit routing")
       expect(!fixture.find(consumer,function(x){return x.objectName==="vpnSessionTelemetry" && x.visible}),"Frozen counters are hidden")
-      var dismiss=fixture.find(notice,function(x){return x.tooltipText===backend.tr("action.dismiss")})
-      click(dismiss);expect(!notice.visible,"Transport notice can be dismissed")
-      expect(backend.transportStalled,"Dismissal does not reopen transport admission")
-      equal(byName("vpnStateTitle").text,backend.tr("home.stalled"),"Dismissing the notice cannot advertise a live VPN")
+      var writes=fixture.messages.length
+      var guide=button(notice,"home.showRecovery")
+      click(guide);expect(notice.expanded && byName("vpnNoticeDetails").text===backend.tr("home.recoverySteps"))
+      activate(guide);expect(!notice.expanded && notice.visible,"Collapsing the guide preserves the warning")
+      equal(fixture.messages.length,writes,"Reading recovery instructions cannot issue service commands")
+      expect(backend.transportStalled,"Disclosure does not reopen transport admission")
+      equal(byName("vpnStateTitle").text,backend.tr("home.stalled"),"Collapsing the guide cannot advertise a live VPN")
       equal(backend.disconnect(),null,"A requested action fails fast while stalled");wait(20)
-      expect(notice.visible,"An action rejection restores the explanation")
+      expect(notice.visible,"The guide remains available after rejection")
       equal(watchdog.running,false,"Deadline finalization stops the watchdog")
       expect(backend.transportStalled,"A missing terminal closes admission")
       fixture.held=null;fixture.holdMethod=""
       backend.backendExited(1);wait(15)
+      expect(!notice.visible,"Recovery steps clear with the stalled session")
       equal(watchdog.running,false,"Exit cleanup leaves no watchdog work")
       backend.backendStarted();wait(15)
       equal(watchdog.running,false,"A settled restarted helper is idle")
@@ -1524,10 +1545,14 @@ Rectangle {
       }
 
       else if(fixture.capture.indexOf("simple")===0) {consumer.setDisplayMode("simple");wait(25);if(fixture.capture==="simple-full") {fixture.route="full";backend.applySnapshot(fixture.snapshot());wait(20)}}
-      else if(fixture.capture==="transport-stalled") {
+      else if(fixture.capture==="transport-stalled" || fixture.capture==="transport-recovery") {
         consumer.setDisplayMode("simple");wait(30);backend.state=fixture.stateName
         fixture.holdMethod="snapshot";backend.refreshSnapshot();wait(15)
         backend.checkDeadlines(Date.now()+2000000);wait(30)
+        if(fixture.capture==="transport-recovery") {
+          activate(button(byName("vpnTransportNotice"),"home.showRecovery"))
+          wait(30)
+        }
         consumer.forceActiveFocus();byName("vpnContentViewport").contentY=0
       }
       else if(fixture.capture==="server-import-error") {

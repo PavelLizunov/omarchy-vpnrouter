@@ -77,14 +77,20 @@ Item {
     feedback.reveal()
     root.successNotice = ""
     var url = subUrlInput.text.trim()
-    if (!url) { root.errorKey = "form.required"; return }
+    if (!url) { root.errorKey = "subscriptions.missingUrl"; return }
+    if (url.length > 2048) { root.errorKey = "subscriptions.urlLong"; return }
+    if (/\s/.test(url)) { root.errorKey = "subscriptions.urlSpace"; return }
+    var schemeEnd = url.indexOf("://")
+    if (schemeEnd < 0 || !/^https?$/i.test(url.slice(0, schemeEnd))) {
+      root.errorKey = "subscriptions.urlScheme"; return
+    }
     // An empty name falls back to the URL's host.
-    var rest = url.indexOf("://") >= 0 ? url.slice(url.indexOf("://") + 3) : url
+    var rest = url.slice(schemeEnd + 3)
     var host = rest.split(/[/?#]/)[0].replace(/^.*@/, "")
     host = host.charAt(0) === "[" ? host.slice(1, host.indexOf("]")) : host.split(":")[0]
     var name = subNameInput.text.trim() || host
+    if (!host) { root.errorKey = "subscriptions.invalidUrl"; return }
     if (name.length > 256) { root.errorKey = "form.nameTooLong"; return }
-    if (url.length > 2048 || !/^https?:\/\/[^\s/?#]+(?:[/?#][^\s]*)?$/i.test(url)) { root.errorKey = "subscriptions.invalidUrl"; return }
     root.errorKey = ""
     root.pending = true
     subUrlInput.showPassword = false

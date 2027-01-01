@@ -21,6 +21,8 @@ Ui.BorderSurface {
   }
   property int i18nRevision: service ? service.i18nRevision : 0
   property bool detailsOnly: false
+  property string showDetailsLabel: root.tr("action.showDetails")
+  property string hideDetailsLabel: root.tr("action.hideDetails")
   property bool expanded: false
   property bool autoExpand: false
   property real detailsHeightLimit: Commons.Style.space(160)
@@ -92,7 +94,7 @@ Ui.BorderSurface {
       visible: root.hasDetails
       width: parent.width
       icon: root.expanded ? "󰅀" : "󰅂"
-      text: root.tr(root.expanded ? "action.hideDetails" : "action.showDetails")
+      text: root.expanded ? root.hideDetailsLabel : root.showDetailsLabel
       onClicked: root.expanded = !root.expanded
     }
     Flickable {

@@ -27,6 +27,56 @@ The plugin version advances independently. Leave the backend bundle untouched.
 
 ## Outcome
 
+### Follow-up scope at 227b27e
+
+The owner selected four corrections from the second review. On 067 the
+stalled transport refuses even a snapshot. Replace the second dismissible
+warning with local recovery instructions. Explain the risk to live traffic.
+Never issue a command or change transport admission from the disclosure.
+On 072 the pinned buttons cover settings. Give them a fixed area outside
+the scroll viewport. Keep Save and Revert reachable through errors, resize,
+language changes, section switches and a pending write. Describe the DNS
+setting separately from platform capabilities without asserting live status.
+
+On 071 explain a rejected save under the editor. Only report a specific
+line for syntax that the bundled parser demonstrably rejects. Preserve
+server authority, drafts, conflicts and import errors. On 077 explain empty,
+malformed and long addresses without displaying any part of the submitted
+text in feedback. Keep the explicit reveal control and HTTP compatibility.
+
+Exercise the four flows on synthetic fixtures at normal and small sizes in
+both languages. Run the existing Node checks and native offscreen Qt checks,
+then verify the exact PR head. If needed, revert only these presentation
+changes together. No live service action, installation or release.
+
+### Follow-up outcome
+
+The status stays unknown until the controller recovers. The local guide
+advises pausing sensitive transfers and keeping the plugin enabled. Opening,
+closing and reopening the guide send no requests. The settings buttons now
+occupy their own area. The scrolling viewport ends before their top edge.
+Profile DNS and platform support for a separate block are described separately.
+
+Rejected rules retain the text. An incomplete line or unknown action gets
+its line number only for the same submitted draft. The bundled helper sends
+no line number, so other ambiguous errors stay general. The subscription
+form distinguishes an empty address, missing scheme, missing host, whitespace
+and excessive length. It never echoes the submitted URL in the message.
+
+Verified tree 6f9b3ad47b367bb85b74ae8f18b942c6c03aaffe before recording this
+outcome. All 14 Node suites passed with eight tags. mac-worker preflight
+found 10 CPUs, load 1.28/1.76/1.91, 59 percent free memory, swap 1132/916
+MiB used/free, 214353 MiB of free scratch space, no competing job, Node
+24.1.0, macOS SDK 26.5 and .NET 10.0.404. Native isolated Qt passed 74
+standard and 20 targeted short-window checks, including overlapping small
+cases, plus 18 renders. Inspected both sizes, including the expanded guide,
+final settings field, inline rule error and masked URL. The tests caught
+a stale translation expectation, a static QML scanner ambiguity and an
+invalid JSON separator during iteration. All three are fixed. No live
+shell session, VPN operation, installation or new release.
+
+### Earlier pass
+
 - Home offers both setup routes, an existing empty subscription has a route to
   management and a stalled controller cannot claim an active connection. The
   bar advertises only available actions. At normal height each section gets a

@@ -20,6 +20,8 @@ Item {
   property string statusNotice: ""
   property var noticeArgs: []
   property bool noticeError: false
+  readonly property bool editorProblem: !changedElsewhere && noticeError &&
+    ["rules.invalid", "rules.fields", "rules.action", "rules.long", "rules.invalidImport"].indexOf(statusNotice) >= 0
   property bool pending: false
   property string exportedText: ""
 
@@ -46,12 +48,34 @@ Item {
     }
   }
 
-  function failure(err) {
+  // The protocol reports invalid_argument without a line. Only explain
+  // unambiguous syntax after the backend rejects this exact draft.
+  function explainRejection(text) {
+    if (text.length > 256 * 1024) return { key: "rules.long" }
+    var lines = text.split(/\r\n?|\n/)
+    for (var i = 0; i < lines.length; ++i) {
+      var line = lines[i].trim()
+      if (!line || line[0] === "#") continue
+      line = line.replace(/^!\s*/, "").replace(/\s#.*/, "")
+      var fields = /^(\S+)\s+\S+\s+\S/.exec(line)
+      if (!fields) return { key: "rules.fields", line: i + 1 }
+      if (!/^(direct|proxy|block)$/i.test(fields[1])) return { key: "rules.action", line: i + 1 }
+    }
+    return { key: "rules.invalid" }
+  }
+
+  function failure(err, submittedText) {
     root.pending = false
     root.noticeError = true
+    root.noticeArgs = []
     if (err && err.code === "rules_readback_failed") root.statusNotice = "rules.readbackFailed"
     else if (err && err.code === "conflict") root.statusNotice = "error.conflict"
-    else if (err && err.code === "invalid_argument") root.statusNotice = root.importing ? "rules.invalidImport" : "rules.invalid"
+    else if (err && err.code === "invalid_argument" && root.importing) root.statusNotice = "rules.invalidImport"
+    else if (err && err.code === "invalid_argument" && submittedText === rulesTextEdit.text) {
+      var reason = root.explainRejection(submittedText)
+      root.noticeArgs = reason.line ? [reason.line] : []
+      root.statusNotice = reason.key
+    }
     else root.statusNotice = "form.failed"
   }
 
@@ -59,10 +83,11 @@ Item {
     if (!root.canWrite) return
     root.importing = false
     root.pending = true; root.noticeError = false; root.statusNotice = "operation.pending"
-    root.service.setRules(rulesTextEdit.text, root.selectedPriority, function() {
+    var submittedText = rulesTextEdit.text
+    root.service.setRules(submittedText, root.selectedPriority, function() {
       root.resetDraft()
       root.pending = false; root.statusNotice = "rules.saved"
-    }, root.failure)
+    }, function(err) { root.failure(err, submittedText) })
   }
 
   function importText() {
@@ -102,9 +127,9 @@ Item {
     Notice {
       id: feedback
       width: parent.width
-      text: root.changedElsewhere ? root.tr("rules.externalChange") : root.statusNotice ? root.tr(root.statusNotice, root.noticeArgs)
+      text: root.changedElsewhere ? root.tr("rules.externalChange") : root.editorProblem ? ""
+        : root.statusNotice ? root.tr(root.statusNotice, root.noticeArgs)
         : !root.loaded && root.service && !root.service.rulesRead ? root.tr("rules.loadFailed") : ""
-      errorField: root.statusNotice === "rules.invalid" || root.statusNotice === "rules.invalidImport" ? rulesTextEdit : null
       error: root.noticeError
       dismissLabel: root.tr("action.dismiss")
       dismissible: !root.pending && !root.changedElsewhere && (root.loaded || !!root.statusNotice)
@@ -158,6 +183,15 @@ Item {
       label: root.tr("rules.textLabel")
       onTextChanged: if (!root.pending) root.statusNotice = ""
       onSubmitted: root.save()
+    }
+    Notice {
+      objectName: "vpnRuleIssue"
+      width: parent.width
+      text: root.editorProblem ? root.tr(root.statusNotice, root.noticeArgs) : ""
+      error: true
+      errorField: rulesTextEdit
+      dismissLabel: root.tr("action.dismiss")
+      onDismissed: root.statusNotice = ""
     }
     Flow {
       width: parent.width

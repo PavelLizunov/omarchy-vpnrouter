@@ -262,7 +262,7 @@ Ui.Panel {
         id: flickableContent
         objectName: "vpnContentViewport"
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.top: sectionHeader.bottom; anchors.bottom: parent.bottom
+        anchors.top: sectionHeader.bottom; anchors.bottom: settingsActions.top
         contentWidth: width
         contentHeight: root.mode === "simple" || root.currentTab === "servers" ? height : mainColumn.implicitHeight + Commons.Style.space(32)
         interactive: root.mode !== "simple" && root.currentTab !== "servers"
@@ -408,11 +408,10 @@ Ui.Panel {
                 VpnUi.Notice {
                   objectName: "vpnTransportNotice"
                   width: mainColumn.width
-                  // Dismissing recovery instructions cannot clear the persistent unknown status.
-                  text: hero.stalled ? root.service.lastErrorText : ""
-                  error: true
-                  dismissLabel: root.tr("action.dismiss")
-                  onDismissed: if (root.service) root.service.clearLastError()
+                  text: hero.stalled ? root.tr("home.recoverySteps") : ""
+                  detailsOnly: true
+                  showDetailsLabel: root.tr("home.showRecovery")
+                  hideDetailsLabel: root.tr("home.hideRecovery")
                 }
                 VpnUi.Navigation {
                   id: homeNavigation
@@ -552,6 +551,7 @@ Ui.Panel {
               width: parent.width
               onLoaded: visited = true
               sourceComponent: VpnUi.SettingsView {
+                actionHost: settingsActions
                 service: root.service
                 i18nRevision: root.i18nRevision
               }
@@ -573,6 +573,16 @@ Ui.Panel {
             }
           }
         }
+      }
+      // The scrolling page ends above the controls, including when a translation wraps.
+      Item {
+        id: settingsActions
+        objectName: "vpnSettingsDock"
+        visible: settingsLoader.visible && settingsLoader.status === Loader.Ready
+        height: visible && settingsLoader.item ? settingsLoader.item.actionHeight + Commons.Style.space(12) : 0
+        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+        anchors.leftMargin: Commons.Style.space(16)
+        anchors.rightMargin: Commons.Style.space(16)
       }
     }
   }

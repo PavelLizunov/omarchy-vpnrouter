@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Window
 import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/Model.js" as Model
@@ -10,6 +9,8 @@ Item {
   objectName: "vpnSettingsView"
 
   property var service: null
+  property Item actionHost: null
+  readonly property real actionHeight: actionBar.height
   property int i18nRevision: service ? service.i18nRevision : 0
   property string saveNotice: ""
   property bool noticeError: false
@@ -41,36 +42,6 @@ Item {
   Component.onCompleted: resetDraft()
   readonly property bool reading: !!(service && service.settingsRead)
   readonly property bool canEdit: !!(service && service.hasCurrentSettings() && !pending)
-  readonly property var viewport: {
-    var owner = parent
-    while (owner && owner.objectName !== "vpnContentViewport") owner = owner.parent
-    return owner
-  }
-  readonly property real viewportOffset: {
-    if (!root.viewport) return 0
-    var offset = 0, item = root
-    while (item && item !== root.viewport.contentItem) { offset += item.y; item = item.parent }
-    return offset
-  }
-
-  readonly property var focusedControl: root.Window.window ? root.Window.window.activeFocusItem : null
-  onFocusedControlChanged: Qt.callLater(revealFocusedControl)
-  function revealFocusedControl() {
-    var item = root.focusedControl, control = item
-    while (item && item !== column && item !== root) {
-      if (item.activeFocusOnTab) control = item
-      item = item.parent
-    }
-    if (item !== column || !control) return
-    Qt.callLater(function() {
-      if (!control || !control.activeFocus || !root.visible || !root.viewport) return
-      var point = control.mapToItem(root.viewport.contentItem, 0, 0)
-      var bottom = root.viewport.contentY + root.viewport.height - actionBar.height
-      if (point.y < root.viewport.contentY) root.viewport.contentY = Math.max(0, point.y)
-      else if (point.y + control.height > bottom)
-        root.viewport.contentY = Math.min(Math.max(0, root.viewport.contentHeight - root.viewport.height), point.y + control.height + actionBar.height - root.viewport.height)
-    })
-  }
 
   function tr(key, args) {
     var _ = i18nRevision
@@ -212,7 +183,7 @@ Item {
   }
 
   implicitWidth: parent ? parent.width : Commons.Style.space(480)
-  implicitHeight: column.implicitHeight + actionBar.height + Commons.Style.space(12)
+  implicitHeight: column.implicitHeight + (root.actionHost ? 0 : actionBar.height + Commons.Style.space(12))
 
   Column {
     id: column
@@ -460,16 +431,14 @@ Item {
   Ui.BorderSurface {
     id: actionBar
     objectName: "vpnSettingsActions"
-    z: 2
+    parent: root.actionHost || root
+    visible: root.visible
     width: parent.width
     height: actions.implicitHeight + Commons.Style.space(16)
-    y: root.viewport ? Math.max(0, root.viewport.contentY + root.viewport.height - root.viewportOffset - height)
-      : column.implicitHeight + Commons.Style.space(12)
+    y: root.actionHost ? 0 : column.implicitHeight + Commons.Style.space(12)
     color: Commons.Color.popups.background
     radius: Commons.Style.cornerRadius
     borderSpec: Commons.Border.controlSpec("normal", Commons.Color.popups.text, Commons.Color.accent)
-    // Consume presses on the footer padding before they reach a scrolled toggle.
-    MouseArea { anchors.fill: parent }
     Flow {
       id: actions
       x: Commons.Style.space(8); y: Commons.Style.space(8)

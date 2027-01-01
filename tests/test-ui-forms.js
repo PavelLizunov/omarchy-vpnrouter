@@ -24,10 +24,13 @@ const base = () => ({pending: false, tr: key => key});
   const root = load('ui/SubscriptionsView.qml', {...base(), showAddForm: true, service: {
     addSubscription(n, u, ok, error) {sends++; done = ok; fail = error; assert.equal(url.text, u);}
   }}, {subNameInput: name, subUrlInput: url, addToggle: input('')});
-  root.submit(); assert.equal(root.errorKey, 'form.required'); assert.equal(sends, 0);
+  root.submit(); assert.equal(root.errorKey, 'subscriptions.missingUrl'); assert.equal(sends, 0);
   name.text = 'Fixture';
-  for (const invalid of ['invalid', 'file:///tmp/sub', 'https://', 'https://bad host', 'https://example.invalid/' + 'x'.repeat(2048)]) {
-    url.text = invalid; root.submit(); assert.equal(root.errorKey, 'subscriptions.invalidUrl');
+  for (const [invalid, reason] of [['invalid', 'urlScheme'], ['file:///tmp/sub', 'urlScheme'],
+    ['https://', 'invalidUrl'], ['https://?token', 'invalidUrl'], ['http://:443/path', 'invalidUrl'],
+    ['https://bad host', 'urlSpace'], ['https://example.invalid/' + 'x'.repeat(2048), 'urlLong']]) {
+    url.text = invalid; root.submit(); assert.equal(root.errorKey, 'subscriptions.' + reason);
+    assert.equal(url.text, invalid);
   }
   assert.equal(sends, 0);
   url.text = 'https://example.invalid/sub'; name.text = 'x'.repeat(257); root.submit(); assert.equal(root.errorKey, 'form.nameTooLong');
@@ -79,6 +82,30 @@ const base = () => ({pending: false, tr: key => key});
   assert.equal('dnsLeakLockdown' in values, false);
   fail({code: 'invalid_argument'}); assert.equal(root.saveNotice, 'settings.invalid'); assert.equal(cidr.text, 'bad subnet\n2001:db8::/32');
   root.submit(); done(); assert.equal(root.saveNotice, 'settings.saved');
+}
+{
+  const area = input(''); let reject;
+  const root = load('ui/RulesView.qml', {...base(), canWrite: true, service: {
+    setRules(text, priority, ok, error) { assert.equal(text, area.text); reject = error; }
+  }}, {rulesTextEdit: area});
+  for (const [value, key, line] of [
+    ['# note\r\n\r\n! proxy domain a.invalid # note\r\nproxy domain # missing', 'rules.fields', 4],
+    ['! direct domain a.invalid\nunknown domain b.invalid', 'rules.action', 2],
+    ['proxy port 99999', 'rules.invalid'],
+    ['direct process_name a value with spaces', 'rules.invalid'],
+    ['#' + 'x'.repeat(262144), 'rules.long']
+  ]) {
+    area.text = value;
+    root.save();
+    assert.equal(root.statusNotice, 'operation.pending');
+    reject({code: 'invalid_argument'});
+    assert.equal(root.statusNotice, key);
+    assert.deepEqual([...root.noticeArgs], line ? [line] : []);
+    assert.equal(area.text, value);
+  }
+  root.save(); area.text = 'changed'; reject({code:'invalid_argument'});
+  assert.equal(root.statusNotice, 'form.failed', 'Cannot attach a stale line to a different draft');
+  root.save(); reject({code:'conflict'}); assert.equal(root.statusNotice, 'error.conflict');
 }
 {
   const area = input('UNSAVED DRAFT'); let done, fail;
