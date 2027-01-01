@@ -1,5 +1,5 @@
 import QtQuick
-import "../lib/Focus.js" as Focus
+import "../lib/Model.js" as Model
 import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/I18n.js" as I18n
@@ -9,6 +9,11 @@ Item {
   objectName: "vpnCustomConfigView"
 
   property var service: null
+  property var review: null
+  readonly property var labels: {
+    var _ = root.i18nRevision
+    return Model.entryLabels(root.service ? root.service.customConfigs : [], "custom.title", ({t: root.tr}))
+  }
   readonly property bool loading: !!service && ["custom.list"].indexOf(service.activeOperation) !== -1
   readonly property bool loadFailed: !!service && !!service.lastError && ["custom.list"].indexOf(service.lastErrorMethod) !== -1
   property int i18nRevision: service ? service.i18nRevision : 0
@@ -16,6 +21,18 @@ Item {
   property bool pending: false
   property string noticeKey: ""
   property bool noticeError: false
+  property int editVersion: 0
+  property int issueLine: 0
+  property bool nameError: false
+  property string importName: ""
+  readonly property bool current: !!(service && service.customRevision && service.customRevision === service.revision)
+  function changed() {
+    root.editVersion++
+    if (root.pending) return
+    root.noticeKey = ""
+    root.issueLine = 0
+    root.nameError = false
+  }
 
   function tr(key, args) {
     var _ = i18nRevision
@@ -34,23 +51,55 @@ Item {
   }
 
   function submit() {
-    if (!root.service || root.pending) return
-    feedback.reveal()
+    if (!root.service || root.pending || !root.current) return
     root.noticeError = true
+    root.issueLine = 0
+    var name = customNameInput.text.trim()
     var text = customTextArea.text.trim()
-    if (!text || !customNameInput.text.trim()) { root.noticeKey = "form.required"; return }
+    root.nameError = !name
+    if (!text || !name) { root.noticeKey = "form.required"; return }
+    if (name.length > 128 || /[\/\u0000-\u001f]/.test(name)) {
+      root.nameError = true; root.noticeKey = "custom.invalidName"; return
+    }
+    if (text.length > 262144) { root.noticeKey = "form.tooLarge"; return }
     try {
       var config = JSON.parse(text)
       if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("object required")
-    } catch (e) { root.noticeKey = "custom.invalidJson"; return }
+    } catch (e) {
+      root.issueLine = Model.jsonIssueLine(customTextArea.text)
+      root.noticeKey = "custom.invalidJson"
+      return
+    }
+    var key = name.toLowerCase(), existing = null
+    for (var item of root.service.customConfigs) {
+      // The Linux backend maps '/' to '_' in the stored filename.
+      var stored = item.name.toLowerCase()
+      if (stored.replace(/[\/\u0000]/g, "_") !== key) continue
+      if (stored !== key || existing) {
+        root.nameError = true; root.noticeKey = "custom.nameConflict"; return
+      }
+      existing = item
+    }
+    root.importName = existing ? existing.name : name
+    root.noticeKey = ""
+    if (existing) {
+      root.review.ask("replace", existing, root.labels[existing.id], importSubmit, root)
+      return
+    }
+    root.saveImport()
+  }
+
+  function saveImport() {
+    if (root.pending || !root.current) return
     root.pending = true; root.noticeError = false; root.noticeKey = "operation.pending"
-    root.service.importCustom(customNameInput.text.trim(), text, function() {
-      root.pending = false; root.noticeKey = "custom.imported"
+    root.service.importCustom(root.importName, customTextArea.text.trim(), function() {
       customNameInput.clear(); customTextArea.text = ""; root.showImportForm = false
+      root.pending = false; root.noticeKey = "custom.imported"
       root.restoreEntryFocus()
     }, function(err) {
       root.pending = false; root.noticeError = true
-      root.noticeKey = err && err.code === "invalid_argument" ? "custom.invalidConfig" : "form.failed"
+      root.noticeKey = err && err.code === "invalid_argument" ? "custom.invalidConfig"
+        : err && err.code === "format_error" ? "form.tooLarge" : "form.failed"
     })
   }
 
@@ -69,7 +118,7 @@ Item {
 
       Button {
         id: importToggle
-        enabled: !root.pending
+        enabled: !root.pending && root.current
         text: "+ " + root.tr("custom.addTitle")
         variant: "primary"
         onClicked: {
@@ -82,10 +131,17 @@ Item {
     Notice {
       id: feedback
       width: parent.width
-      text: root.noticeKey ? root.tr(root.noticeKey) : ""
+      text: !root.showImportForm && root.noticeKey ? root.tr(root.noticeKey) : ""
       error: root.noticeError
       dismissLabel: root.tr("action.dismiss")
+      dismissible: !root.pending
       onDismissed: root.noticeKey = ""
+    }
+
+    Button {
+      visible: !!root.service && !root.current && !root.loading && !root.pending
+      text: root.tr("action.refresh")
+      onClicked: root.service.listCustom()
     }
 
     // Collapsible Import Form
@@ -122,6 +178,7 @@ Item {
         }
         TextField {
           id: customNameInput
+          onTextChanged: root.changed()
           enabled: !root.pending
           width: parent.width
           placeholderText: root.tr("custom.nameLabel")
@@ -138,6 +195,7 @@ Item {
         }
         Editor {
           id: customTextArea
+          onTextChanged: root.changed()
           objectName: "vpnCustomJson"
           width: parent.width
           height: Commons.Style.space(110)
@@ -147,13 +205,34 @@ Item {
           onSubmitted: root.submit()
         }
 
+        Notice {
+          width: parent.width
+          text: root.noticeKey ? root.tr(root.noticeKey) : ""
+          error: root.noticeError
+          errorField: root.nameError ? customNameInput : customTextArea
+          dismissLabel: root.tr("action.dismiss")
+          dismissible: !root.pending
+          onDismissed: { root.noticeKey = ""; root.issueLine = 0 }
+        }
+        Text {
+          visible: root.issueLine > 0
+          width: parent.width
+          text: root.tr("custom.unbalanced", [root.issueLine])
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: Commons.Color.popups.text
+          font.family: Commons.Style.font.family
+          font.pixelSize: Commons.Style.font.bodySmall
+        }
         Row {
           spacing: Commons.Style.space(8)
 
           Button {
+            id: importSubmit
             text: root.tr("action.import")
             variant: "primary"
-            enabled: !root.pending
+            busy: root.pending
+            enabled: !root.pending && root.current
             onClicked: root.submit()
           }
 
@@ -207,105 +286,81 @@ Item {
 
     // Custom configs list
     Repeater {
-      model: root.service ? root.service.customConfigs : []
+      model: root.service && !root.showImportForm ? root.service.customConfigs : []
 
       Ui.CursorSurface {
-        id: configSurface
+        id: entry
+        objectName: "vpnEntry-custom-" + modelData.id
         width: column.width
-        height: customRow.implicitHeight + Commons.Style.space(16)
+        height: content.implicitHeight + Commons.Style.space(20)
         radius: Commons.Style.cornerRadius
         current: modelData.selected === true
-        hasCursor: cMouse.containsMouse || activeFocus
+        hasCursor: nameMouse.containsMouse || choose.activeFocus
         foreground: Commons.Color.popups.text
 
-        Row {
-          id: customRow
-          z: 1
-          anchors.fill: parent
-          anchors.margins: Commons.Style.space(8)
-          spacing: Commons.Style.space(10)
-
-          Rectangle {
-            width: Commons.Style.space(18)
-            height: width
-            radius: width / 2
-            anchors.verticalCenter: parent.verticalCenter
-            color: "transparent"
-            border.color: modelData.selected ? Commons.Color.accent : Commons.Color.popups.text
-            border.width: 2
-
-            Rectangle {
-              visible: modelData.selected
-              width: Commons.Style.space(8)
-              height: width
-              radius: width / 2
-              anchors.centerIn: parent
-              color: Commons.Color.accent
-            }
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width - btnRow.width - Commons.Style.space(50)
-            text: modelData.name || modelData.id
-            color: Commons.Color.popups.text
-            font.family: Commons.Style.font.family
-            font.pixelSize: Commons.Style.font.bodySmall
-            anchors.verticalCenter: parent.verticalCenter
-            id: fullName1
-            elide: Text.ElideMiddle
-            activeFocusOnTab: truncated
-            Accessible.role: Accessible.StaticText
-            Accessible.name: text
-            onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(fullName1) })
-            HoverHandler { id: nameHover1 }
-            Ui.PanelToolTip {
-              width: Math.min(implicitWidth, Commons.Style.space(360))
-              visible: fullName1.truncated && (nameHover1.hovered || fullName1.activeFocus)
-              text: fullName1.text
-              timeout: 0
-              contentItem: Text {
-                width: Math.min(implicitWidth, Commons.Style.space(340))
-                text: fullName1.text
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: Commons.Color.tooltip.text
-                font.family: Commons.Style.font.family
-                font.pixelSize: Commons.Style.font.bodySmall
-                padding: Commons.Style.spacing.controlPaddingX
-              }
-            }
-          }
-
-          Row {
-            id: btnRow
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Commons.Style.space(6)
-
-            Button {
-              text: root.tr("custom.activate")
-              variant: modelData.selected ? "subtle" : "normal"
-              enabled: !modelData.selected
-              onClicked: if (root.service) root.service.selectCustom(modelData.id)
-            }
-
-            IconButton {
-              icon: "󰆴"
-              variant: "danger"
-              surfaceColor: configSurface.color
-              tooltipText: root.tr("action.remove")
-              onClicked: if (root.service) root.service.removeCustom(modelData.id)
-            }
-          }
+        function select() {
+          if (choose.enabled && root.service) root.service.selectCustom(modelData.id)
         }
 
-        MouseArea {
-          id: cMouse
-          anchors.fill: parent
-          anchors.rightMargin: btnRow.width + Commons.Style.space(16)
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: if (root.service) root.service.selectCustom(modelData.id)
+        Grid {
+          id: content
+          x: Commons.Style.space(10); y: x
+          width: parent.width - x * 2
+          columnSpacing: Commons.Style.space(10)
+          rowSpacing: Commons.Style.space(6)
+          columns: title.implicitWidth + commands.implicitWidth + columnSpacing <= width ? 2 : 1
+
+          Item {
+            width: content.columns === 1 ? content.width : content.width - commands.implicitWidth - content.columnSpacing
+            height: content.columns === 1 ? title.implicitHeight : Math.max(commands.implicitHeight, title.implicitHeight)
+            EntryName {
+              id: title
+              width: parent.width
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.labels[modelData.id] || ""
+            }
+            MouseArea {
+              id: nameMouse
+              anchors.fill: parent
+              enabled: choose.enabled
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: entry.select()
+            }
+          }
+          Row {
+            id: commands
+            spacing: Commons.Style.space(12)
+            Item {
+              visible: entry.current
+              width: selected.implicitWidth
+              height: Commons.Style.spacing.controlHeight
+              EntryName {
+                id: selected
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.tr("custom.active")
+                font.pixelSize: Commons.Style.font.bodySmall
+              }
+            }
+            Button {
+              id: choose
+              visible: !entry.current
+              enabled: visible && !!root.service && !root.service.busy && !root.service.transportStalled
+              text: root.tr("custom.activate")
+              accessibleLabel: root.tr("action.selectNamed", [title.text])
+              onClicked: entry.select()
+            }
+            IconButton {
+              id: remove
+              icon: "󰆴"
+              variant: "danger"
+              surfaceColor: entry.color
+              enabled: !!root.review && !root.pending && !root.service.busy && !root.service.transportStalled
+              tooltipText: root.tr("action.remove")
+              accessibleLabel: root.tr("action.removeNamed", [title.text])
+              onClicked: root.review.ask("custom", modelData, title.text, remove)
+            }
+          }
         }
       }
     }

@@ -12,6 +12,11 @@ Item {
 
   property real availableHeight: 0
   property var service: null
+  property var review: null
+  readonly property var labels: {
+    var _ = root.i18nRevision
+    return Model.entryLabels(root.service ? root.service.servers : [], "servers.unnamed", ({t: root.tr}))
+  }
   property bool showLatency: true
   property int i18nRevision: service ? service.i18nRevision : 0
   property string searchQuery: ""
@@ -19,6 +24,7 @@ Item {
   property bool showImportBox: false
   property bool pending: false
   property string noticeKey: ""
+  property int invalidLine: 0
   property bool noticeError: false
   readonly property bool autoSelectAvailable: !!service && !!service.capabilities && service.capabilities.serverAutoSelect === true && !service.superStrictMode
   readonly property bool autoSelecting: !!service && !!service.selectingServer
@@ -57,14 +63,17 @@ Item {
     if (!root.service || root.pending) return
     feedback.reveal()
     if (!importArea.text.trim()) { root.noticeError = true; root.noticeKey = "form.required"; return }
+    root.invalidLine = Model.missingLinkLine(importArea.text)
+    if (root.invalidLine) { root.noticeError = true; root.noticeKey = "servers.invalidLine"; return }
+    var multiple = importArea.text.trim().split(/\r\n?|\n/).filter(function(line) { return line.trim().indexOf("://") > 0 }).length > 1
     root.pending = true; root.noticeError = false; root.noticeKey = "operation.pending"
     root.service.importServers(importArea.text.trim(), function() {
-      root.pending = false; root.noticeKey = "servers.imported"
+      root.pending = false; root.noticeKey = multiple ? "servers.multiImported" : "servers.imported"
       importArea.text = ""; root.showImportBox = false
       root.restoreEntryFocus()
     }, function(err) {
       root.pending = false; root.noticeError = true
-      root.noticeKey = err && err.code === "invalid_argument" ? "servers.invalidImport" : "form.failed"
+      root.noticeKey = err && err.code === "invalid_argument" ? "servers.invalidImport" : err && err.code === "format_error" ? "form.tooLarge" : "form.failed"
     })
   }
 
@@ -92,6 +101,7 @@ Item {
           return remaining >= Commons.Style.space(100) ? remaining : actionBar.width
         }
         placeholderText: root.tr("servers.searchPlaceholder")
+        clearLabel: root.tr("action.clearSearch")
         onTextChanged: root.searchQuery = text
       }
 
@@ -144,15 +154,18 @@ Item {
       text: root.service ? root.service.lastErrorText : ""
       error: true
       dismissLabel: root.tr("action.dismiss")
+      dismissible: !root.pending
       onDismissed: if (root.service) root.service.clearLastError()
     }
 
     Notice {
       id: feedback
       width: parent.width
-      text: root.noticeKey ? root.tr(root.noticeKey) : ""
+      text: root.noticeKey ? root.tr(root.noticeKey, [root.invalidLine]) : ""
+      errorField: root.showImportBox ? importArea : null
       error: root.noticeError
       dismissLabel: root.tr("action.dismiss")
+      dismissible: !root.pending
       onDismissed: root.noticeKey = ""
     }
 
@@ -224,8 +237,19 @@ Item {
               font.pixelSize: Commons.Style.font.title
             }
 
+            Text {
+              text: root.tr("servers.importHelp")
+              width: parent.width
+              textFormat: Text.PlainText
+              wrapMode: Text.Wrap
+              color: Commons.Color.popups.text
+              font.family: Commons.Style.font.family
+              font.pixelSize: Commons.Style.font.bodySmall
+            }
+
             Editor {
               id: importArea
+              onTextChanged: if (!root.pending && root.noticeError) { root.noticeKey = ""; root.invalidLine = 0 }
               objectName: "vpnServerImport"
               width: parent.width
               height: Commons.Style.space(90)
@@ -241,6 +265,7 @@ Item {
               Button {
                 text: root.tr("servers.importBtn")
                 variant: "primary"
+                busy: root.pending
                 enabled: !root.pending
                 onClicked: root.submit()
               }
@@ -301,7 +326,7 @@ Item {
 
 
         Repeater {
-          model: root.filteredServers
+          model: root.showImportBox ? [] : root.filteredServers
 
           Column {
             width: column.width
@@ -328,10 +353,11 @@ Item {
               Keys.onEnterPressed: root.selectManual(modelData.id)
               Keys.onSpacePressed: root.selectManual(modelData.id)
               Accessible.role: Accessible.RadioButton
-              Accessible.name: modelData.name || root.tr("servers.unnamed")
+              Accessible.name: root.labels[modelData.id] || ""
+              Accessible.onPressAction: if (enabled) root.selectManual(modelData.id)
               Accessible.checked: modelData.selected === true
               width: column.width
-              height: rowContent.implicitHeight + Commons.Style.space(14)
+              height: rowContent.implicitHeight + Commons.Style.space(16)
               radius: Commons.Style.cornerRadius
               current: modelData.selected === true
               hasCursor: rowMouse.containsMouse || activeFocus
@@ -387,48 +413,29 @@ Item {
                 // Name & Protocol
                 Column {
                   anchors.verticalCenter: parent.verticalCenter
-                  width: parent.width - rowActions.width - Commons.Style.space(60)
+                  width: parent.width - rowActions.width - Commons.Style.space(38)
                   spacing: Commons.Style.space(2)
 
-                  Text {
-                    textFormat: Text.PlainText
+                  EntryName {
                     width: parent.width
-                    text: modelData.name || root.tr("servers.unnamed")
-                    color: Commons.Color.popups.text
-                    font.weight: Font.DemiBold
-                    font.family: Commons.Style.font.family
-                    font.pixelSize: Commons.Style.font.bodySmall
-                    id: fullName1
-                    elide: Text.ElideMiddle
-                    activeFocusOnTab: truncated
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: text
-                    onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(fullName1) })
-                    HoverHandler { id: nameHover1 }
-                    Ui.PanelToolTip {
-                      width: Math.min(implicitWidth, Commons.Style.space(360))
-                      visible: fullName1.truncated && (nameHover1.hovered || fullName1.activeFocus)
-                      text: fullName1.text
-                      timeout: 0
-                      contentItem: Text {
-                        width: Math.min(implicitWidth, Commons.Style.space(340))
-                        text: fullName1.text
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        color: Commons.Color.tooltip.text
-                        font.family: Commons.Style.font.family
-                        font.pixelSize: Commons.Style.font.bodySmall
-                        padding: Commons.Style.spacing.controlPaddingX
-                      }
-                    }
+                    text: root.labels[modelData.id] || ""
                   }
-
-                  Row {
-                    height: latencyPill.height
+                  Flow {
+                    width: parent.width
+                    height: Math.max(implicitHeight, latencyPill.height)
                     spacing: Commons.Style.space(6)
-
+                    Text {
+                      visible: modelData.selected === true
+                      text: root.tr("servers.selected")
+                      textFormat: Text.PlainText
+                      height: latencyPill.height
+                      verticalAlignment: Text.AlignVCenter
+                      color: Commons.Color.popups.text
+                      font.family: Commons.Style.font.family
+                      font.pixelSize: Commons.Style.font.caption
+                    }
                     Rectangle {
-                      height: Commons.Style.space(16)
+                      height: latencyPill.height
                       width: protoLabel.implicitWidth + Commons.Style.space(8)
                       radius: height / 2
                       color: Commons.Style.normalFill
@@ -449,7 +456,6 @@ Item {
                       visible: root.showLatency && known
                       latency: modelData.latencyMs
                       label: Model.formatLatency(modelData.latencyMs, ({ t: root.tr }))
-                      anchors.verticalCenter: parent.verticalCenter
                     }
                   }
                   Text {
@@ -476,6 +482,7 @@ Item {
                     icon: "󰓅"
                     busy: serverRowRect.probeOperation === "test"
                     tooltipText: root.tr("action.test")
+                    accessibleLabel: root.tr("action.testNamed", [root.labels[modelData.id]])
                     enabled: !!root.service && !root.service.activeOperation
                     onClicked: if (root.service) root.service.testServer(modelData.id)
                   }
@@ -484,17 +491,21 @@ Item {
                     icon: "󰄬"
                     busy: serverRowRect.probeOperation === "verify"
                     tooltipText: root.tr("action.verify")
+                    accessibleLabel: root.tr("action.verifyNamed", [root.labels[modelData.id]])
                     enabled: !!root.service && !root.service.activeOperation
                     onClicked: if (root.service) root.service.verifyServer(modelData.id)
                   }
 
                   IconButton {
+                    id: removeServer
                     icon: "󰆴"
                     variant: "danger"
                     surfaceColor: serverRowRect.color
                     visible: modelData.removable === true
                     tooltipText: root.tr("action.remove")
-                    onClicked: if (root.service) root.service.removeServer(modelData.id)
+                    accessibleLabel: root.tr("action.removeNamed", [root.labels[modelData.id]])
+                    enabled: !!root.review && !root.service.busy && !root.service.transportStalled
+                    onClicked: root.review.ask("server", modelData, root.labels[modelData.id], removeServer)
                   }
                 }
               }
@@ -504,7 +515,7 @@ Item {
         Button {
           objectName: "vpnLoadMoreServers"
           text: root.tr("list.loadMore")
-          visible: !!root.service && root.service.servers.length < root.service.serversTotal
+          visible: !root.showImportBox && !!root.service && root.service.servers.length < root.service.serversTotal
           enabled: !!root.service && !root.service.activeOperation
           onClicked: root.service.listServers(root.service.servers.length, 100)
         }

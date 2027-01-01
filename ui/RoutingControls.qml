@@ -46,7 +46,7 @@ Column {
     value: root.routingMode
     options: [{value: "split", label: root.tr("apps.routingMode.split")},
               {value: "full", label: root.tr("apps.routingMode.full")}]
-    enabled: !!root.service && root.service.activeOperation !== "routing.set"
+    enabled: !!root.service && !root.service.transportStalled && root.service.activeOperation !== "routing.set"
     onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(routingChoice) })
     onChanged: function(value) {
       if (root.service && value !== root.routingMode) root.service.setRouting(value, root.routingAppsMode)
@@ -62,7 +62,7 @@ Column {
     font.pixelSize: Commons.Style.font.bodySmall
   }
   Choice {
-      width: parent.width
+    width: parent.width
     id: appRuleChoice
     objectName: "vpnAppRuleChoice"
     label: root.tr("apps.appsMode")
@@ -70,10 +70,22 @@ Column {
     value: root.routingAppsMode
     options: [{value: "include", label: root.tr("apps.appsMode.include")},
               {value: "exclude", label: root.tr("apps.appsMode.exclude")}]
-    enabled: !!root.service && root.service.activeOperation !== "routing.set"
+    enabled: !!root.service && !root.service.transportStalled && root.service.activeOperation !== "routing.set"
     onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(appRuleChoice) })
     onChanged: function(value) {
       if (root.service && value !== root.routingAppsMode) root.service.setRouting("split", value)
     }
+  }
+  Text {
+    objectName: "vpnRoutingConsequence"
+    visible: !root.strict
+    width: parent.width
+    wrapMode: Text.Wrap
+    textFormat: Text.PlainText
+    text: root.tr(root.routingMode === "full" ? "apps.fullExplanation"
+      : root.routingAppsMode === "include" ? "apps.otherInclude" : "apps.otherExclude")
+    color: Commons.Color.popups.text
+    font.family: Commons.Style.font.family
+    font.pixelSize: Commons.Style.font.bodySmall
   }
 }

@@ -9,7 +9,7 @@ Text {
   objectName: "vpnSessionTelemetry"
   property var service: null
   property bool active: false
-  readonly property var telemetry: service && service.isConnected ? service.telemetry : null
+  readonly property var telemetry: service && !service.transportStalled && service.isConnected ? service.telemetry : null
   visible: !!telemetry
   textFormat: Text.PlainText
   text: telemetry && service ? service.tr("home.sessionTelemetry", [

@@ -49,13 +49,18 @@ const base = () => ({pending: false, tr: key => key});
 }
 {
   const name = input('Fixture'), area = input(''); let done, fail, sends = 0;
-  const root = load('ui/CustomConfigView.qml', {...base(), showImportForm: true, service: {
+  const root = load('ui/CustomConfigView.qml', {...base(), current: true, showImportForm: true, service: {customConfigs: [],
     importCustom(n, text, ok, error) {sends++; done = ok; fail = error;}
   }}, {customNameInput: name, customTextArea: area, importToggle: input('')});
   for (const invalid of ['{', 'null', '[]', '"value"', '1']) {
     area.text = invalid; root.submit(); assert.equal(root.noticeKey, 'custom.invalidJson');
   }
   assert.equal(sends, 0);
+  area.text = '{}'; name.text = 'a/b'; root.submit(); assert.equal(root.noticeKey, 'custom.invalidName');
+  name.text = 'x'.repeat(129); root.submit(); assert.equal(root.noticeKey, 'custom.invalidName');
+  name.text = 'a_b'; root.service.customConfigs = [{name:'a/b',id:'legacy'}];
+  root.submit(); assert.equal(root.noticeKey,'custom.nameConflict'); assert.equal(sends,0);
+  name.text = 'Fixture';
   area.text = '{"outbounds":[]}'; root.submit(); fail({code: 'invalid_argument'});
   assert.equal(root.noticeKey, 'custom.invalidConfig'); assert.equal(root.showImportForm, true); assert.equal(area.text, '{"outbounds":[]}');
   root.submit(); done(); assert.equal(root.showImportForm, false); assert.equal(area.text, ''); assert.equal(name.text, '');
@@ -109,6 +114,10 @@ console.log('PASS: optional subscription names strip URL userinfo and preserve I
   assert.equal(manual.text,'ExactCaseApp');
   submit();assert.equal(sends,2);assert.equal(typeof done,'function');done();assert.equal(manual.text,'');
   root.configuredApps=['ExactCaseApp'];manual.text='ExactCaseApp';submit();
+  manual.text='exactcaseapp';submit();
+  manual.text='x'.repeat(257);submit();
+  assert.equal(manual.text.length,257,'Overlong entries stay editable');
+  manual.text='ExactCaseApp';submit();
   assert.equal(sends,2,'An already configured name does not resend');assert.equal(manual.text,'');
 }
 console.log('PASS: actual manual-app input handler retains the exact draft until acknowledgement and supports retry');

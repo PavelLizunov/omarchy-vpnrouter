@@ -43,7 +43,12 @@ Ui.BarWidget {
 
   readonly property string vpnState: effectiveService ? effectiveService.state : "unavailable"
   readonly property bool isStarting: Model.backendStarting(effectiveService)
-  readonly property bool isConnected: vpnState === "connected"
+  readonly property bool stalled: !!effectiveService && !!effectiveService.transportStalled
+  readonly property bool isConnected: !stalled && vpnState === "connected"
+  readonly property bool canToggle: !!effectiveService && !stalled && !effectiveService.connectionPending() &&
+    (isConnected || effectiveService.unconfirmedTunnel || (!effectiveService.isConnecting && !effectiveService.isDisconnecting &&
+     !!effectiveService.capabilities && !!effectiveService.capabilities.connect &&
+     (effectiveService.configMode === "custom" ? !!effectiveService.activeServer : !effectiveService.serversLoaded || !!effectiveService.servers.length)))
   readonly property bool rechecking: !!effectiveService && !!effectiveService.unconfirmedTunnel && effectiveService.errorCode === "connection_lost"
   readonly property bool isError: effectiveService ? (effectiveService.isError || vpnState === "error") : false
   readonly property string activeServerName: effectiveService ? effectiveService.activeServer : ""
@@ -60,6 +65,7 @@ Ui.BarWidget {
   readonly property bool showLatencySetting: setting("showLatency", true) !== false
 
   readonly property string visualState: {
+    if (stalled) return "unavailable"
     if (effectiveService && effectiveService.backendMissing) return "missing"
     if (isStarting) return "starting"
     if (!effectiveService || vpnState === "unavailable") return "unavailable"
@@ -79,6 +85,7 @@ Ui.BarWidget {
 
   readonly property string barTooltip: {
     var _ = i18nRevision
+    if (root.stalled) return root.tr("bar.state", [root.tr("home.stalled")]) + "\n" + root.tr("home.stalledHint") + "\n" + root.tr("bar.open")
     var label = visualState === "missing" ? root.tr("backend.notInstalled") : visualState === "starting" ? root.tr("backend.starting") : root.tr("state." + vpnState)
     if (root.rechecking) label = root.tr("home.unconfirmed")
     else if (root.effectiveService && root.effectiveService.selectingServer && !root.effectiveService.isConnecting) label = root.tr("home.checkingServers")
@@ -86,8 +93,10 @@ Ui.BarWidget {
     var strict = Model.strictStatusKey(effectiveService)
     if (strict) title += "\n" + root.tr("settings.superStrict") + " · " + root.tr(strict)
     var server = activeServerName || (activeServerItem ? activeServerItem.name : "")
-    if (server) title += "\n" + root.tr("bar.server", [server])
+    if (server && !/[:][\/]{2}|[<>@\r\n]/.test(server)) title += "\n" + root.tr("bar.server", [server])
     if (showLatencySetting && isConnected && typeof serverLatency === "number" && isFinite(serverLatency) && serverLatency >= 0) title += " · " + Model.formatLatency(serverLatency, ({ t: root.tr }))
+    title += "\n" + root.tr("bar.actions")
+    if (root.canToggle) title += "\n" + root.tr("bar.toggle", [root.tr(root.isConnected || root.effectiveService.unconfirmedTunnel ? "action.disconnect" : "action.connect").toLowerCase()])
     return title
   }
 
@@ -162,6 +171,22 @@ Ui.BarWidget {
 
   Ui.WidgetButton {
     id: button
+    objectName: "vpnBarButton"
+    activeFocusOnTab: true
+    Keys.onPressed: function(event) {
+      if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].indexOf(event.key) < 0 ||
+          event.modifiers !== Qt.NoModifier) return
+      event.accepted = true
+      if (!event.isAutoRepeat) root.toggle()
+    }
+    Rectangle {
+      anchors.fill: parent
+      visible: button.activeFocus
+      color: "transparent"
+      radius: Commons.Style.cornerRadius
+      border.width: Commons.Style.space(2)
+      border.color: root.inkColor
+    }
     bar: root.bar
     hasVisualContent: true
     labelVisible: false
@@ -177,13 +202,13 @@ Ui.BarWidget {
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.RightButton) {
         // Right click: quick connect/disconnect toggle
-        if (root.effectiveService && !root.effectiveService.connectionPending()) {
+        if (root.canToggle) {
           if (root.isConnected || root.effectiveService.unconfirmedTunnel) root.effectiveService.disconnect()
           else root.effectiveService.connect()
         }
       } else if (buttonCode === Qt.MiddleButton) {
         // Middle click: refresh snapshot
-        if (root.effectiveService) root.effectiveService.refreshSnapshot()
+        if (root.effectiveService && !root.stalled) root.effectiveService.refreshSnapshot()
       } else {
         root.toggle()
       }
@@ -209,7 +234,7 @@ Ui.BarWidget {
           fill: root.markFill
           dimmed: !root.isConnected && !root.rechecking
           badge: root.markBadge
-          pulsing: (root.visualState === "connecting" || !!(root.effectiveService && root.effectiveService.selectingServer)) && !Style.reduceMotion
+          pulsing: !root.stalled && (root.visualState === "connecting" || !!(root.effectiveService && root.effectiveService.selectingServer)) && !Style.reduceMotion
         }
       }
 

@@ -20,7 +20,7 @@ const summary = source.match(/function summaryText\(\) \{([\s\S]*?)\n  \}/);
 const body = summary ? summary[1] : 'return ' + source.match(/text: root.value === "full"[^\n]+/)[0].slice(6);
 root.summaryText = new Function('root', 'I18n', 'Model', 'i18nRevision', body).bind(null, root, I18n, Model, 0);
 I18n.setLocale('ru');
-assert.equal(root.summaryText(), 'Chromium идёт через VPN. Остальные — напрямую.');
+assert.equal(root.summaryText(), 'Chromium — через VPN. Остальные — напрямую.');
 for (const locale of ['en', 'ru']) {
   I18n.setLocale(locale);root.service.effectiveLocale = locale;
   for (const [state, reported, label] of [
@@ -41,14 +41,14 @@ for (const locale of ['en', 'ru']) {
   for (const n of [null, undefined, NaN, -1, 1.5, '1', Infinity]) assert.equal(I18n.cardinalCategory(n, locale), null);
   for (const exclude of [false, true]) {
     root.exclude = exclude;
-    const route = locale === 'ru' ? (exclude ? 'напрямую' : 'через VPN') : (exclude ? 'direct' : 'through VPN');
-    const rest = locale === 'ru' ? (exclude ? 'через VPN' : 'напрямую') : (exclude ? 'use VPN' : 'go direct');
+    const route = locale === 'ru' ? (exclude ? 'напрямую' : 'через VPN') : (exclude ? 'direct' : 'via VPN');
+    const rest = locale === 'ru' ? (exclude ? 'через VPN' : 'напрямую') : (exclude ? 'via VPN' : 'direct');
     for (const count of [1, 2, 3, 4, 5, 7, 13, 14, 16, 23, 24, 27, 103, 113]) {
       root.names = ['chromium', 'steam', ...Array.from({length: count}, (_, i) => 'CustomCase' + i)].slice(0, count);
       const original = [...root.names];
       const expected = locale === 'ru'
-        ? (count === 1 ? `Chromium идёт ${route}` : count === 2 ? `Chromium и Steam идут ${route}` : `Chromium, Steam и ещё ${count - 2} идут ${route}`) + `. Остальные — ${rest}.`
-        : (count === 1 ? `Chromium goes ${route}` : count === 2 ? `Chromium and Steam go ${route}` : `Chromium, Steam and ${count - 2} more go ${route}`) + `. Other apps ${rest}.`;
+        ? (count === 1 ? `Chromium — ${route}` : count === 2 ? `Chromium и Steam — ${route}` : `Chromium, Steam и ещё ${count - 2} — ${route}`) + `. Остальные — ${rest}.`
+        : (count === 1 ? `Chromium ${route}` : count === 2 ? `Chromium and Steam ${route}` : `Chromium, Steam and ${count - 2} more ${route}`) + `. Other apps ${rest}.`;
       assert.equal(root.summaryText(), expected);
       assert.deepEqual(root.names, original, 'Display formatting preserves exact routing keys');
     }

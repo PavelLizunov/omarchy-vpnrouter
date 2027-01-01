@@ -244,6 +244,10 @@ Rectangle {
       go("servers");var p=page("Servers");click(button(p,"action.import"));expect(p.showImportBox)
       var area=byName("vpnServerImport"),before=count("servers.import")
       area.forceActiveFocus();keyClick(Qt.Key_Return,Qt.ControlModifier);wait(25);equal(count("servers.import"),before);visibleNotice("form.required")
+      fill(area,"vless://fixture@example.invalid:443#Fixture\ninvalid server")
+      keyClick(Qt.Key_Return,Qt.ControlModifier);wait(35)
+      equal(p.invalidLine,2,"A mixed paste identifies the non-link row")
+      equal(count("servers.import"),before,"A malformed paste cannot be partially submitted")
       fill(area,"invalid server");fixture.holdMethod="servers.import";keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending);fixture.release(true);wait(45)
       expect(p.showImportBox);equal(area.text,"invalid server");handledFailure(p,"servers.invalidImport")
       fill(area,"vless://fixture@example.invalid:443#Fixture");fixture.holdMethod="servers.import";keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending);visibleNotice("operation.pending")
@@ -285,6 +289,7 @@ Rectangle {
       equal(byName("vpnHomeServerName").text,fixture.servers[1].name)
       equal(manual.text,backend.tr("action.disconnect"))
       expect(automatic.enabled && manual.enabled && barStateProbe.isConnected,"Reopen retains the verified route")
+      expect(barStateProbe.barTooltip.indexOf(backend.tr("bar.toggle",[backend.tr("action.disconnect").toLowerCase()]))!==-1,"Tooltip explains the actual right-button action")
       fixture.holdMethod="servers.autoConnect";click(automatic)
       fixture.release({code:"no_verified_server",message:"Fixture"});wait(60)
       equal(byName("vpnStateDetail").text,backend.tr("home.noSwitch"))
@@ -352,31 +357,62 @@ Rectangle {
       var name=field(p,"custom.nameLabel"),area=byName("vpnCustomJson"),before=count("custom.import")
       area.forceActiveFocus();keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);visibleNotice("form.required");equal(count("custom.import"),before)
       fill(name,"Fixture config");fill(area,"{");keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);visibleNotice("custom.invalidJson");equal(count("custom.import"),before)
+      expect(p.issueLine===1 && area.activeFocus,"Open brace pinpoints the line without exposing JSON")
       fill(area,"[]");keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);visibleNotice("custom.invalidJson");equal(count("custom.import"),before)
       fill(area,'{"outbounds":[]}');fixture.holdMethod="custom.import";keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending);fixture.release(true);wait(45);handledFailure(p,"custom.invalidConfig");expect(p.showImportForm);equal(area.text,'{"outbounds":[]}')
       fixture.holdMethod="custom.import";area.forceActiveFocus();keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending)
       fixture.release(false);wait(45);expect(!p.showImportForm);equal(area.text,"");equal(name.text,"");visibleNotice("custom.imported")
       click(button(p,"custom.addTitle"));fill(name,"Discard");fill(area,"{}");click(button(p,"action.cancel"));equal(area.text,"");equal(name.text,"")
+      click(button(p,"custom.addTitle"));fill(name,fixture.configs[0].name.toUpperCase());fill(area,"{}")
+      var writes=count("custom.import")
+      activate(button(p,"action.import"));equal(count("custom.import"),writes)
+      equal(reviewPart("Name").text,fixture.configs[0].name,"Case-only changes still require replacement review")
+      area.text='{"changed":true}';wait(20)
+      expect(!reviewPart("Confirm").enabled,"Changed JSON invalidates the previous review")
+      activate(reviewPart("Cancel"));equal(area.text,'{"changed":true}')
+      activate(button(p,"action.import"));activate(reviewPart("Confirm"));wait(45)
+      equal(count("custom.import"),writes+1,"One confirmed replacement")
+      expect(!p.showImportForm && !area.text,"The confirmed save clears the secret editor")
       console.log("QML_PASS custom required malformed-json array backend-rejection pending retry-success cancel")
     }
     function rules() {
       go("rules");var p=page("Rules"),area=byName("vpnRulesEditor")
       fill(area,"invalid rule");fixture.holdMethod="rules.set";keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending);fixture.release(true);wait(45);handledFailure(p,"rules.invalid");equal(area.text,"invalid rule")
+      go("profiles");go("rules")
+      equal(area.text,"invalid rule","A rejected draft survives navigation")
+      var saved=fixture.rulesText
+      fixture.rulesText="DOMAIN,external.invalid,proxy";backend.getRules();wait(35)
+      equal(area.text,"invalid rule","An external change keeps the draft intact")
+      var writes=count("rules.set");p.save();p.importText();equal(count("rules.set"),writes)
+      expect(p.changedElsewhere && !p.canWrite,"Cannot apply a stale draft")
+      fill(area,saved)
+      expect(!p.dirty && p.changedElsewhere && !p.canWrite,"Undo cannot save a now stale original")
+      p.save();equal(count("rules.set"),writes)
+      activate(button(p,"settings.discardDraft"));equal(area.text,fixture.rulesText)
+      fixture.rulesText=saved;backend.getRules();wait(35);equal(area.text,saved)
       fill(area,"DOMAIN,edited.invalid,proxy");var priority=byName("vpnRulesPriority");priority.forceActiveFocus();keyClick(Qt.Key_Right);keyClick(Qt.Key_Space);wait(5);equal(p.selectedPriority,"custom_first")
       activate(button(p,"rules.saveBtn"));wait(35);equal(fixture.rulesText,"DOMAIN,edited.invalid,proxy");visibleNotice("rules.saved")
       fill(area,"");activate(button(p,"rules.importBtn"));visibleNotice("form.required")
-      fill(area,"bad-json");fixture.failNext="rules.import";activate(button(p,"rules.importBtn"));handledFailure(p,"rules.invalid");equal(area.text,"bad-json")
+      fill(area,"bad-json");fixture.failNext="rules.import";activate(button(p,"rules.importBtn"));handledFailure(p,"rules.invalidImport");equal(area.text,"bad-json")
       fill(area,'{"rules":[]}');activate(button(p,"rules.importBtn"));wait(25);visibleNotice("rules.importedSuccess");equal(area.text,"DOMAIN,imported.invalid,proxy")
       fill(area,"UNSAVED DRAFT");var format=byName("vpnRulesFormat");format.forceActiveFocus();keyClick(Qt.Key_Right);keyClick(Qt.Key_Return);equal(p.importExportFormat,"csv")
       fixture.holdMethod="rules.export";activate(button(p,"rules.exportBtn"));expect(p.pending);fixture.release(false);wait(25)
       equal(area.text,"UNSAVED DRAFT","Export preserves draft");equal(byName("vpnRulesExport").text,"domain,example.invalid,proxy");equal(p.statusNotice,"rules.exportReady")
       fixture.failNext="rules.export";activate(button(p,"rules.exportBtn"));expect(p.noticeError);equal(p.exportedText,"")
       activate(button(p,"rules.exportBtn"));expect(p.exportedText!=="");equal(p.noticeArgs[0],"CSV")
+      fill(area,"DOMAIN,new.invalid,proxy")
+      fixture.holdMethod="rules.get";activate(button(p,"rules.saveBtn"))
+      expect(p.pending && !p.canWrite,"Save waits for a new snapshot")
+      fixture.release(true);wait(35)
+      equal(p.statusNotice,"rules.readbackFailed","An accepted write with failed readback has its own outcome")
+      expect(!p.canWrite);equal(area.text,"DOMAIN,new.invalid,proxy")
+      activate(button(p,"action.refresh"));wait(45)
+      expect(p.loaded,"Retry reads the current rules")
       console.log("QML_PASS rules edit invalid priority save import-empty import-error import-success format export-preserves-draft no-fake-file retry")
     }
     function settings() {
       go("settings")
-      var unsupported=fixture.all(page("Settings"),function(x){return x.objectName==="vpnToggleDescription" && x.text.indexOf(backend.tr("settings.killSwitchUnsupported"))!==-1},[])
+      var unsupported=fixture.all(page("Settings"),function(x){return x.objectName==="vpnUnsupportedSettings" && x.text===backend.tr("settings.unsupported")},[])
       expect(unsupported.length>0,"Unsupported explanation is present")
       for (var description of unsupported) {
         var item=description
@@ -385,11 +421,26 @@ Rectangle {
       go("settings");var p=page("Settings"),mtu=fixture.find(p,function(x){return x.placeholderText==="1420"}),cidr=byName("vpnSettingsCidrs")
       fill(mtu,"");keyClick(Qt.Key_1);keyClick(Qt.Key_4);keyClick(Qt.Key_0);keyClick(Qt.Key_0);equal(mtu.text,"1400","MTU typing is not clamped per keystroke")
       fill(mtu,"abc");activate(mtu);visibleNotice("settings.invalidMtu");equal(fixture.savedSettings.mtu,1420)
+      expect(mtu.activeFocus,"An invalid MTU keeps editing focus")
+      go("profiles");go("settings")
+      equal(mtu.text,"abc","A refresh must not erase a partially typed packet size")
+      expect(p.dirty && !p.changedElsewhere,"Unchanged settings preserve the draft")
+      fixture.savedSettings=Object.assign({},fixture.savedSettings,{mtu:1450})
+      backend.getSettings();wait(50)
+      equal(mtu.text,"abc","External updates do not destroy the draft")
+      expect(p.changedElsewhere && !byName("vpnSettingsSave").enabled,"Cannot overwrite a changed settings snapshot")
+      var writes=count("settings.set");p.submit();equal(count("settings.set"),writes)
+      fill(mtu,"1420")
+      expect(!p.dirty && p.changedElsewhere && !p.canWrite,"Undo cannot reapply a stale packet size")
+      p.submit();equal(count("settings.set"),writes)
+      activate(button(p,"settings.discardDraft"));equal(mtu.text,"1450")
+      fixture.savedSettings=Object.assign({},fixture.savedSettings,{mtu:1420})
+      backend.getSettings();wait(50);equal(mtu.text,"1420")
       fill(mtu,"1400");fill(cidr,"bad subnet");fixture.holdMethod="settings.set";keyClick(Qt.Key_Return,Qt.ControlModifier);wait(20);expect(p.pending);fixture.release(true);wait(45);handledFailure(p,"settings.invalid");equal(cidr.text,"bad subnet");equal(fixture.lastParams.values.routeExcludeAddress[0],"bad subnet","No silently discarded CIDR")
       var toggles=fixture.all(p,function(x){return x.toggled!==undefined && x.label!==undefined},[])
       var editable=toggles.filter(function(x){return x.enabled})
       for(var i=editable.length-1;i>=0;i--) activate(editable[i],Qt.Key_Space)
-      expect(toggles.filter(function(x){return !x.enabled}).length>=2)
+      expect(!toggles.some(function(x){return x.visible && (x.label===backend.tr("settings.killSwitch") || x.label===backend.tr("settings.dnsLeak"))}),"Unsupported switches are not presented as choices")
       activate(button(p,"settings.revert"));equal(mtu.text,"1420");equal(cidr.text,"192.168.0.0/16");expect(!p.ipv6Val && !p.strictDnsVal)
       expect(editable[0].checked===false,"Toggle binding survives edit/revert")
       visibleNotice("settings.reverted")
@@ -436,9 +487,13 @@ Rectangle {
     }
     function routing() {
       go("apps")
+      var savedEditor=byName("vpnAppListEditor")
       var choice=byName("vpnRoutingChoice");activate(choice)
       keyClick(Qt.Key_Right);keyClick(Qt.Key_Return);wait(35);equal(backend.routingMode,"full")
+      expect(!savedEditor.visible,"Full tunnel cannot look like an editable exception list")
+      equal(byName("vpnRoutingConsequence").text,backend.tr("apps.fullExplanation"))
       keyClick(Qt.Key_Left);keyClick(Qt.Key_Space);wait(35);equal(backend.routingMode,"split")
+      expect(savedEditor.visible && byName("vpnRoutingConsequence").text===backend.tr("apps.otherInclude"))
       choice=byName("vpnAppRuleChoice");choice.forceActiveFocus();keyClick(Qt.Key_Right);keyClick(Qt.Key_Return);wait(35);equal(backend.routingAppsMode,"exclude")
       keyClick(Qt.Key_Left);keyClick(Qt.Key_Space);wait(35);equal(backend.routingAppsMode,"include")
       consumer.setDisplayMode("simple");wait(40)
@@ -456,6 +511,7 @@ Rectangle {
       var before=fixture.messages.length
       fixture.holdMethod="routing.set";click(fixture.find(byName("vpnHomeRoutingChoice"),function(x){return x.objectName==="vpnChoice-full"}));expect(!choice.enabled,"Pending disables group")
       fixture.release(true);wait(35);equal(backend.routingMode,"split","Rejected change retains confirmed value")
+      equal(byName("vpnRoutingSummary").text,backend.tr("home.routeFailed"),"Rejection is next to the routing choice")
       fixture.holdMethod="routing.set";click(fixture.find(byName("vpnHomeRoutingChoice"),function(x){return x.objectName==="vpnChoice-full"}));fixture.release(false);wait(35);equal(backend.routingMode,"full")
       consumer.openSection("apps");wait(35)
       console.log("QML_PASS routing apps-home arrows-return-space-pointer pending-failure-success")
@@ -484,7 +540,9 @@ Rectangle {
       expect(backend.apps.include.indexOf("codex")!==-1,"Search result can be selected")
       var remove=fixture.find(apps,function(x){return x.tooltipText===backend.tr("apps.removeApp",["codex"])})
       activate(remove,Qt.Key_Space);expect(backend.apps.include.indexOf("codex")===-1)
-      search.clear();wait(30);expect(!apps.otherProcessesExpanded)
+      var clear=fixture.find(search,function(x){return x.objectName==="vpnClearSearch"})
+      expect(clear && clear.visible);activate(clear);wait(30)
+      expect(!apps.otherProcessesExpanded && search.activeFocus && !search.text,"Clear restores the whole process list and input focus")
       for(var windows of [[{lastIpcObject:{class:"CODEX"}}],[{wayland:{appId:"codex"}}]]) {
         apps.windowToplevels=windows;wait(30)
         equal(apps.runningApps.length,8,"Opening window promotes process")
@@ -510,21 +568,72 @@ Rectangle {
         expect(backend.apps.include.indexOf("CustomCaseApp")!==-1,"Exact-case manual name is stored")
         click(fixture.find(apps,function(x){return x.tooltipText===backend.tr("apps.removeApp",["CustomCaseApp"])}))
       }
+      fill(manual,"RetryMe")
+      fixture.failNext="apps.list";backend.getApps();wait(35)
+      expect(!manual.visible && byName("vpnReloadApps").visible,"A failed refresh blocks stale edits")
+      var writes=count("apps.set")
+      apps.addApp("Other");equal(count("apps.set"),writes,"No change against a failed list")
+      activate(byName("vpnReloadApps"));wait(35)
+      expect(byName("vpnAppListEditor").visible && manual.enabled,"Reload unblocks the editor")
+      equal(manual.text,"RetryMe","Retry keeps the typed process name")
       equal(JSON.stringify(geometry()),initial,"Disclosure/search/window updates keep panel geometry")
       console.log("QML_PASS appsDiscovery disclosure-return-space-pointer search-add-remove live-window-class-wayland-refresh manual-wire-rejection-retry-keyboard-pointer stable-geometry")
+    }
+    function includeReviewInCapture() {
+      // The preview renderer grabs only the root item's subtree. Include Qt's
+      // overlay at the same origin after checking the actual popup and focus.
+      expect(reviewPart("Cancel").activeFocus,"Review starts on Cancel")
+      fixture.controlOverlay.parent=fixture
+      fixture.controlOverlay.z=1000
+      wait(35)
+    }
+    function reviewPart(name) {
+      var element=fixture.find(fixture.controlOverlay,function(x){return x.objectName==="vpnReview"+name && x.visible})
+      expect(element!==null,"Review control "+name)
+      return element
+    }
+    function confirmAction(trigger,method,entryName) {
+      var before=count(method)
+      activate(trigger)
+      equal(count(method),before,"Opening the review does not change settings")
+      expect(reviewPart("Cancel").activeFocus,"Cancel is the safe default")
+      equal(reviewPart("Name").text,entryName,"The review identifies the target")
+      keyClick(Qt.Key_Escape);wait(40)
+      equal(count(method),before)
+      expect(trigger.activeFocus && consumer.opened,"Escape returns to the originating control")
+      activate(trigger)
+      backend.revision="changed";wait(15)
+      expect(!reviewPart("Confirm").enabled,"Stale target is blocked")
+      equal(reviewPart("Hint").text,backend.tr("review.changed"))
+      activate(reviewPart("Cancel"));equal(count(method),before)
+      backend.revision="fixture";wait(10)
+      activate(trigger)
+      click(reviewPart("Confirm"));wait(40)
+      equal(count(method),before+1,"One explicit confirmation, one mutation")
     }
     function actions() {
       go("profiles");var p=page("Profiles");activate(button(p,"profiles.refresh"));var selects=fixture.all(p,function(x){return x.clicked!==undefined && x.accessibleLabel!==undefined && x.text===backend.tr("profiles.select") && x.enabled},[]);equal(selects.length,1);activate(selects[0],Qt.Key_Space);wait(20);equal(fixture.selectedProfile,"two");expect(backend.profiles[1].selected)
       go("diagnostics");p=page("Diagnostics");activate(button(p,"diagnostics.checkBtn"));equal(backend.diagnosticsItems.length,2)
+      expect(byName("vpnDiagnosticsSetup").visible && p.results.length===1,"Setup is separate from completed checks")
       fixture.holdMethod="diagnostics.export";activate(button(p,"diagnostics.exportBtn"));equal(backend.diagnosticsExportPath,"");fixture.release(false);wait(20);expect(backend.diagnosticsExportPath.endsWith("fixture.zip"));expect(fixture.find(p,function(x){return x.objectName==="vpnNoticeText" && x.text.indexOf(backend.diagnosticsExportPath)!==-1})!==null)
-      fixture.failNext="diagnostics.export";activate(button(p,"diagnostics.exportBtn"));handledFailure(p,"diagnostics.exportFailed");equal(backend.diagnosticsExportPath,"");activate(button(p,"diagnostics.exportBtn"));expect(backend.diagnosticsExportPath!=="");activate(fixture.find(p,function(x){return x.tooltipText===backend.tr("action.dismiss")}));equal(backend.diagnosticsExportPath,"")
+      var copyPath=byName("vpnCopyPath")
+      expect(copyPath.visible && copyPath.enabled,"Copy is offered for a completed export")
+      fixture.failNext="diagnostics.export";activate(button(p,"diagnostics.exportBtn"));handledFailure(p,"diagnostics.exportFailed");equal(backend.diagnosticsExportPath,"");expect(!copyPath.visible,"A failed export leaves no stale copy action");activate(button(p,"diagnostics.exportBtn"));expect(backend.diagnosticsExportPath!=="");activate(fixture.find(p,function(x){return x.tooltipText===backend.tr("action.dismiss")}));equal(backend.diagnosticsExportPath,"")
       go("subscriptions");p=page("Subscriptions");var toggle=fixture.find(p,function(x){return x.toggled!==undefined});activate(toggle,Qt.Key_Space);wait(20);equal(backend.subscriptions[0].enabled,false);equal(fixture.find(p,function(x){return x.toggled!==undefined}).checked,false)
-      activate(button(p,"subscriptions.refreshAll"));var refresh=fixture.find(p,function(x){return x.tooltipText===backend.tr("action.refresh")});activate(refresh);var remove=fixture.find(p,function(x){return x.tooltipText===backend.tr("action.remove")});activate(remove);wait(20);equal(backend.subscriptions.length,0)
+      expect(!fixture.find(p,function(x){return x.visible && x.text===backend.tr("subscriptions.refreshAll")}),"A single subscription does not need a duplicate refresh action")
+      var refresh=fixture.find(p,function(x){return x.tooltipText===backend.tr("action.refresh")})
+      fixture.holdMethod="subscriptions.refresh";activate(refresh)
+      equal(byName("vpnRefreshResult-one").text,backend.tr("subscriptions.refreshing"))
+      expect(refresh.busy && !refresh.enabled,"A row cannot issue a second refresh")
+      fixture.release(false);wait(50)
+      equal(byName("vpnRefreshResult-one").text,backend.tr("subscriptions.refreshed"))
+      var remove=fixture.find(p,function(x){return x.tooltipText===backend.tr("action.remove")})
+      confirmAction(remove,"subscriptions.remove",fixture.subscriptions[0].name);equal(backend.subscriptions.length,0)
       go("servers");p=page("Servers");var select=byName("vpnServerRow-sub");activate(select,Qt.Key_Space);wait(20);equal(fixture.selectedServer,"sub")
       activate(fixture.find(p,function(x){return x.tooltipText===backend.tr("action.test")}));activate(fixture.find(p,function(x){return x.tooltipText===backend.tr("action.verify")}));expect(backend.serverVerification.ok)
-      remove=fixture.find(p,function(x){return x.tooltipText===backend.tr("action.remove") && x.visible});activate(remove);wait(20);equal(backend.servers.length,1)
-      go("custom");p=page("CustomConfig");activate(button(p,"custom.activate"));wait(20);equal(fixture.selectedCustom,"two");remove=fixture.find(p,function(x){return x.tooltipText===backend.tr("action.remove")});activate(remove);wait(20);equal(backend.customConfigs.length,1)
-      go("free");p=page("FreePool");activate(button(p,"free.refresh"));activate(fixture.find(p,function(x){return x.tooltipText===backend.tr("action.test")}));equal(backend.freeServers[0].latencyMs,42);activate(fixture.find(p,function(x){return x.tooltipText===backend.tr("action.verify")}));expect(backend.freeVerification.ok);activate(button(p,"free.apply"));equal(fixture.selectedServer,"free")
+      remove=fixture.find(p,function(x){return x.tooltipText===backend.tr("action.remove") && x.visible});confirmAction(remove,"servers.remove",fixture.servers[0].name);equal(backend.servers.length,1)
+      go("custom");p=page("CustomConfig");activate(button(p,"custom.activate"));wait(20);equal(fixture.selectedCustom,"two");remove=fixture.find(p,function(x){return x.tooltipText===backend.tr("action.remove")});confirmAction(remove,"custom.remove",fixture.configs[0].name);equal(backend.customConfigs.length,1)
+      go("free");p=page("FreePool");activate(button(p,"free.refresh"));activate(fixture.find(p,function(x){return x.tooltipText===backend.tr("action.test")}));equal(backend.freeServers[0].latencyMs,42);activate(fixture.find(p,function(x){return x.tooltipText===backend.tr("action.verify")}));expect(backend.freeVerification.ok);confirmAction(button(p,"free.apply"),"free.apply",fixture.free[0].name);equal(fixture.selectedServer,"free")
       console.log("QML_PASS actions profiles-reload-select diagnostics-check-export-path-retry-dismiss subscription-enable-refresh-delete server-select-ping-verify-delete custom-activate-delete free-mock-refresh-ping-verify-apply")
     }
     function keyboard() {
@@ -705,14 +814,14 @@ Rectangle {
       expect(cue(name).visible,"Enter in URL explicitly focuses optional Name")
       activate(name);visibleNotice("form.required")
       var notice=fixture.find(p,function(x){return x.objectName==="vpnNoticeText" && x.visible})
-      expect(notice.activeFocus && cue(notice.parent).visible,"Selectable error feedback identifies its keyboard focus")
+      expect(url.activeFocus && cue(url).visible && !cue(notice.parent).visible,"Feedback points directly to the incorrect field")
       keyClick(Qt.Key_Tab);wait(15)
-      expect(!cue(notice.parent).visible,"Feedback focus cue clears when Tab leaves")
+      expect(!cue(url).visible,"URL focus cue clears when Tab moves to the eye")
       click(button(p,"action.cancel"))
       for(var hint of [["vpnClose","action.close"],["vpnBack","home.back"],["vpnLanguage","language.change"]])
         hoverTooltip(byName(hint[0]),backend.tr(hint[1]))
-      var toggle=fixture.find(p,function(x){return x.compact===true && x.toggled!==undefined})
-      expect(toggle!==null && toggle.Accessible.name.length>0,"Compact subscription toggle has a name")
+      var toggle=fixture.find(p,function(x){return x.compact===false && x.toggled!==undefined})
+      expect(toggle!==null && toggle.Accessible.name.indexOf(fixture.subscriptions[0].name)!==-1 && toggle.label===backend.tr("subscriptions.showServers"),"Visible and accessible subscription labels identify the action and source")
       go("apps")
       var choices=fixture.all(page("Apps"),function(x){return typeof x.naturalRowWidth==="function"},[])
       var choice=choices[0];choice.forceActiveFocus();wait(15)
@@ -723,7 +832,7 @@ Rectangle {
       equal(marks.length,1,"Arrow focus moves without adding a second cue")
       go("settings")
       var descriptions=fixture.all(page("Settings"),function(x){return x.objectName==="vpnToggleDescription" && x.visible},[])
-      expect(descriptions.length>=3,"Setting explanations remain visible")
+      expect(descriptions.length>=2 && byName("vpnUnsupportedSettings").visible,"Setting explanations remain visible")
       for(var text of descriptions) {
         equal(String(text.color),String(Commons.Color.popups.text),"Description uses readable theme text")
         expect(text.contentWidth<=text.width+1,"Description wraps within its width")
@@ -874,12 +983,12 @@ Rectangle {
             while(names.length<count) names.push("ExactCase"+names.length)
             names=names.slice(0,count)
             backend.apps={include:names,exclude:names,runningApps:fixture.appRecords};backend.appsLoaded=true;wait(5)
-            var route=locale==="ru" ? (exclude?"напрямую":"через VPN") : (exclude?"direct":"through VPN")
-            var rest=locale==="ru" ? (exclude?"через VPN":"напрямую") : (exclude?"use VPN":"go direct")
+            var route=locale==="ru" ? (exclude?"напрямую":"через VPN") : (exclude?"direct":"via VPN")
+            var rest=locale==="ru" ? (exclude?"через VPN":"напрямую") : (exclude?"via VPN":"direct")
             var expected
             if(!count) expected=backend.tr(exclude ? "home.appsEmptyExclude" : "home.appsEmpty")
-            else if(locale==="ru") expected=(count===1 ? "Chromium идёт " : count===2 ? "Chromium и Steam идут " : "Chromium, Steam и ещё "+(count-2)+" идут ")+route+". Остальные — "+rest+"."
-            else expected=(count===1 ? "Chromium goes " : count===2 ? "Chromium and Steam go " : "Chromium, Steam and "+(count-2)+" more go ")+route+". Other apps "+rest+"."
+            else if(locale==="ru") expected=(count===1 ? "Chromium — " : count===2 ? "Chromium и Steam — " : "Chromium, Steam и ещё "+(count-2)+" — ")+route+". Остальные — "+rest+"."
+            else expected=(count===1 ? "Chromium " : count===2 ? "Chromium and Steam " : "Chromium, Steam and "+(count-2)+" more ")+route+". Other apps "+rest+"."
             equal(byName("vpnRoutingSummary").text,expected,"Rendered summary: "+locale+"/"+exclude+"/"+count)
             equal(JSON.stringify(backend.apps.include),JSON.stringify(names),"Exact process keys preserved")
             equal(JSON.stringify(geometry()),initial,"Summary does not resize the panel")
@@ -897,8 +1006,17 @@ Rectangle {
       click(byName("vpnChangeServer"));equal(consumer.currentTab,"servers");equal(consumer.mode,"advanced")
       click(byName("vpnBack"));equal(consumer.mode,"simple")
       fixture.servers=[];fixture.subscriptions=[];backend.servers=[];backend.subscriptions=[];backend.activeServer="";backend.serversLoaded=true;backend.subscriptionsLoaded=true;backend.apps={include:[],exclude:[],runningApps:[]};backend.appsLoaded=true;wait(25)
-      expect(!byName("vpnConnect").enabled,"First run cannot connect")
-      click(byName("vpnChangeServer"));expect(page("Subscriptions").showAddForm,"First-run opens real form")
+      var firstRunMessages = fixture.messages.length
+      expect(!fixture.find(consumer,function(x){return x.objectName==="vpnConnect" && x.visible}),"First run hides the unusable Connect action")
+      expect(!fixture.find(consumer,function(x){return x.objectName==="vpnHomeServerName" && x.visible}),"No empty server placeholder")
+      var serverAction=byName("vpnSetupServer"), feedAction=byName("vpnSetupSubscription")
+      equal(serverAction.width,feedAction.width,"Both setup actions have equal width")
+      equal(serverAction.accessibleLabel,backend.tr("firstRun.addServer"))
+      click(serverAction);expect(page("Servers").showImportBox && byName("vpnServerImport").activeFocus,"First-run opens the import editor")
+      click(byName("vpnBack"));wait(30)
+      activate(byName("vpnSetupSubscription"))
+      expect(page("Subscriptions").showAddForm && field(page("Subscriptions"),"subscriptions.urlPlaceholder").activeFocus,"First-run opens the URL editor")
+      expect(!fixture.messages.slice(firstRunMessages).some(function(m){return ["connect","servers.autoConnect","servers.import","subscriptions.add"].indexOf(m)>=0}),"No setup side effects")
       var language=byName("vpnLanguage"),start=backend.locale
       activate(language,Qt.Key_Space);expect(backend.locale!==start,"Language cycles")
       backend.setLocale(fixture.locale);wait(20)
@@ -917,6 +1035,7 @@ Rectangle {
         fixture.width=size[0];fixture.height=size[1]
         consumer.setDisplayMode("simple",true);backend.clearLastError();wait(35)
         var view=byName("vpnContentViewport"),primary=byName("vpnConnect"),server=byName("vpnHomeServerName"),title=byName("vpnStateTitle")
+        if(size[1]===764) expect(byName("vpnTab-apps").height>=Commons.Style.space(48),"Normal panel uses the extra space for easier targeting")
         for(var state of ["disconnected","connected","connecting","error","unavailable"]) {
           backend.state=state;backend.activeOperation=state==="connecting"?"connect":""
           backend.telemetry=state==="connected"?{connectedSinceUnixMs:Date.now()-65000,downloadBytes:1048576,uploadBytes:2097152}:null
@@ -1006,6 +1125,12 @@ Rectangle {
       expect(p.pending && !save.enabled && !revert.enabled,"Footer respects pending settings")
       fixture.release(false);wait(30);equal(fixture.savedSettings.mtu,1400,"Pinned Save commits the draft")
       fill(mtu,"1500");click(revert);equal(mtu.text,"1400","Pinned Revert restores the acknowledged values")
+      fill(mtu,"41");view.contentY=view.contentHeight-view.height;wait(25)
+      click(save);wait(50);visibleNotice("settings.invalidMtu")
+      expect(mtu.activeFocus && mtu.mapToItem(view,0,0).y>=0,"An invalid field returns into view")
+      var ink=fixture.find(p,function(x){return x.objectName==="vpnNoticeText" && x.visible && x.text===backend.tr("settings.invalidMtu")})
+      expect(ink.mapToItem(view,0,ink.height).y<footer.mapToItem(view,0,0).y,"The footer does not cover the validation tip")
+      click(revert)
       backend.lastError=backend.tr("error.timeout");wait(35)
       var point=save.mapToItem(view,0,0)
       expect(point.y>=0 && point.y+save.height<=view.height,"A global notice does not displace the footer")
@@ -1153,6 +1278,12 @@ Rectangle {
       fixture.profiles=[{id:"one",name:name}];fixture.configs=[{id:"one",name:name}]
       for(var destination of [["servers","Servers"],["subscriptions","Subscriptions"],["apps","Apps"],["free","FreePool"],["profiles","Profiles"],["custom","CustomConfig"]]) {
         go(destination[0])
+        if (destination[0]!=="apps") {
+          var wrapped=fixture.find(page(destination[1]),function(x){return x.text===name && x.wrapMode===Text.Wrap})
+          expect(wrapped!==null && wrapped.visible && !wrapped.truncated && wrapped.lineCount>1,"Complete, wrapped name on "+destination[0])
+          expect(wrapped.paintedWidth<=wrapped.width+1,"Name stays inside its row on "+destination[0])
+          continue
+        }
         var label=fixture.find(page(destination[1]),function(x){return x.text===name && x.elide===Text.ElideMiddle})
         expect(label!==null && label.truncated,"Long identifier keeps its end on "+destination[0])
         label.forceActiveFocus();wait(450)
@@ -1162,7 +1293,12 @@ Rectangle {
         expect(visibleTooltip(name),"Full identifier is visible on hover: "+destination[0])
         mouseMove(consumer,1,1);wait(20)
       }
-      console.log("QML_PASS names middle-elision focus-hover full-identifiers free-port")
+      fixture.configs=[{id:"one",name:"Same name"},{id:"two",name:"Same name"},{id:"three",name:"https://example.invalid/fixture"}]
+      backend.listCustom();wait(50)
+      var configuration=page("CustomConfig")
+      expect(configuration.labels.one!==configuration.labels.two,"Two identical display labels get distinct positions")
+      equal(configuration.labels.three,backend.tr("entry.hidden"),"An imported URI is never shown as a name")
+      console.log("QML_PASS names full-width wrapped-identifiers duplicate-labels private-URI keyboard-hover")
     }
     function probesAndPreferences() {
       go("servers")
@@ -1184,10 +1320,19 @@ Rectangle {
       consumer.setDisplayMode("simple");wait(25)
       equal(byName("vpnHomeServerName").text,backend.activeServer,"Custom mode does not display the stale selected server")
       equal(barStateProbe.activeServerItem,null,"Custom mode does not borrow a stale server ping")
+      backend.activeServer="Custom configuration with a long matching prefix "+("ABCDE".repeat(12))+" 42";wait(20)
+      equal(byName("vpnChangeServer").tooltipText,backend.activeServer,"A truncated name is available from the switch control")
       click(byName("vpnChangeServer"));equal(consumer.currentTab,"custom","Change follows the active config type")
       backend.configMode="generated";backend.state="disconnected";fixture.servers=[];fixture.selectedServer="";backend.servers=[];backend.serversLoaded=true
       consumer.setDisplayMode("simple");wait(20)
-      expect(!byName("vpnConnect").enabled,"Empty subscription cannot connect")
+      var manualConnect=fixture.find(consumer,function(x){return x.objectName==="vpnConnect"})
+      expect(manualConnect && !manualConnect.visible && !manualConnect.enabled,"Empty subscription cannot connect")
+      expect(byName("vpnSetupSubscription").visible && byName("vpnSetupSubscription").text===backend.tr("home.manageFeeds"))
+      var refreshes=count("subscriptions.refresh")
+      activate(byName("vpnSetupSubscription"))
+      equal(consumer.currentTab,"subscriptions","Empty source opens subscription management")
+      equal(count("subscriptions.refresh"),refreshes,"Opening subscription management does not fetch private URLs")
+      consumer.setDisplayMode("simple");wait(25)
       var connects=count("connect");backend.connect();equal(count("connect"),connects,"Quick bar path also rejects an empty configuration");backend.clearLastError()
       fixture.servers=[{id:"manual",name:"Probe fixture",source:"manual",protocol:"vless",latencyMs:0}];backend.servers=fixture.servers
       go("servers");wait(20)
@@ -1341,10 +1486,17 @@ Rectangle {
         backend.state=state;wait(15)
         expect(notice.visible,"Transport failure stays visible during "+state)
       }
-      equal(byName("vpnConnect").text,backend.tr("action.disconnect"),"Connected controls keep their meaning")
+      expect(!fixture.find(consumer,function(x){return x.objectName==="vpnConnect" && x.visible}),"Unavailable controls are hidden")
+      equal(byName("vpnStateTitle").text,backend.tr("home.stalled"))
+      equal(byName("vpnStateDetail").text,backend.tr("home.stalledHint"))
+      expect(!barStateProbe.isConnected && !barStateProbe.canToggle && barStateProbe.markBadge,"Bar respects the same transport state")
+      expect(barStateProbe.barTooltip.indexOf(backend.tr("home.stalled"))!==-1,"Tooltip explains why controls are missing")
+      expect(!byName("vpnHomeRoutingChoice").enabled,"Stalled transport cannot edit routing")
+      expect(!fixture.find(consumer,function(x){return x.objectName==="vpnSessionTelemetry" && x.visible}),"Frozen counters are hidden")
       var dismiss=fixture.find(notice,function(x){return x.tooltipText===backend.tr("action.dismiss")})
       click(dismiss);expect(!notice.visible,"Transport notice can be dismissed")
       expect(backend.transportStalled,"Dismissal does not reopen transport admission")
+      equal(byName("vpnStateTitle").text,backend.tr("home.stalled"),"Dismissing the notice cannot advertise a live VPN")
       equal(backend.disconnect(),null,"A requested action fails fast while stalled");wait(20)
       expect(notice.visible,"An action rejection restores the explanation")
       equal(watchdog.running,false,"Deadline finalization stops the watchdog")
@@ -1358,10 +1510,13 @@ Rectangle {
       console.log("QML_PASS serviceQueue startup-deadline idle ordinary urgent deadline exit recovery watchdog")
     }
     function prepareCapture() {
-      if(fixture.capture==="home" || fixture.capture==="home-bottom" || fixture.capture==="first-run") {
+      if(fixture.capture==="home" || fixture.capture==="home-bottom" || fixture.capture==="first-run" || fixture.capture==="empty-feed") {
         consumer.setDisplayMode("simple",true);wait(25)
         // Capture entry has no focused navigation item; native return-focus is tested separately.
         consumer.forceActiveFocus();wait(10)
+        if(fixture.capture==="empty-feed") {
+          fixture.servers=[];backend.servers=[];backend.activeServer="";backend.serversLoaded=true;backend.subscriptionsLoaded=true;wait(25)
+        }
         if(fixture.capture==="first-run") {
           fixture.servers=[];fixture.subscriptions=[];backend.servers=[];backend.subscriptions=[];backend.activeServer="";backend.serversLoaded=true;backend.subscriptionsLoaded=true;backend.apps={include:[],exclude:[],runningApps:[]};backend.appsLoaded=true;wait(25)
         }
@@ -1396,6 +1551,35 @@ Rectangle {
       else if(fixture.capture==="rules-export") {go("rules");activate(button(page("Rules"),"rules.exportBtn"))}
       else if(fixture.capture==="diagnostics-export") {go("diagnostics");activate(button(page("Diagnostics"),"diagnostics.exportBtn"))}
       else if(fixture.capture==="apps-bottom") {go("apps")}
+      else if(fixture.capture==="apps-full") {fixture.route="full";backend.applySnapshot(fixture.snapshot());go("apps")}
+      else if(fixture.capture==="apps-reload") {go("apps");fixture.failNext="apps.list";backend.getApps();wait(35)}
+      else if(fixture.capture==="apps-exclude") {fixture.appRule="exclude";backend.applySnapshot(fixture.snapshot());go("apps")}
+      else if(fixture.capture==="custom-remove" || fixture.capture==="custom-replace") {
+        go("custom")
+        var configs=page("CustomConfig")
+        if(fixture.capture==="custom-remove") activate(fixture.find(configs,function(x){return x.tooltipText===backend.tr("action.remove")}))
+        else {
+          click(button(configs,"custom.addTitle"))
+          fill(field(configs,"custom.nameLabel"),fixture.configs[0].name)
+          fill(byName("vpnCustomJson"),"{}")
+          activate(button(configs,"action.import"))
+        }
+        includeReviewInCapture()
+      }
+      else if(fixture.capture==="free-review") {
+        go("free");var pool=page("FreePool")
+        activate(button(pool,"free.check"));activate(button(pool,"free.apply"))
+        includeReviewInCapture()
+      }
+      else if(fixture.capture==="server-mixed") {
+        go("servers");page("Servers").openImportForm();wait(20)
+        fill(byName("vpnServerImport"),"vless://fixture@example.invalid:443#Fixture\ninvalid row")
+        keyClick(Qt.Key_Return,Qt.ControlModifier);wait(35)
+      }
+      else if(fixture.capture==="subscription-refresh") {
+        go("subscriptions");fixture.holdMethod="subscriptions.refresh"
+        activate(fixture.find(page("Subscriptions"),function(x){return x.tooltipText===backend.tr("action.refresh")}))
+      }
       if(fixture.scrollBottom) {var view=byName("vpnContentViewport");view.contentY=Math.max(0,view.contentHeight-view.height);wait(15)}
     }
   }

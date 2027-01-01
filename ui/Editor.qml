@@ -9,6 +9,8 @@ FocusScope {
   id: root
   property alias text: edit.text
   property alias readOnly: edit.readOnly
+  readonly property int lineNumber: edit.text.slice(0, edit.cursorPosition).split("\n").length
+  readonly property int totalLines: edit.text.split("\n").length
   property string label: ""
   property string placeholderText: ""
   signal submitted()

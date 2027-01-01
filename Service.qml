@@ -152,10 +152,16 @@ Item {
   property var freeServers: []
   property int freeTotal: 0
   property bool appsLoaded: false
+  property bool appsLoadFailed: false
+  property string appsRevision: ""
+  property var appsRead: null
   property var apps: ({ include: [], exclude: [], running: [] })
   property var profiles: []
   property var rules: ({ text: "", priority: "toggles_first" })
+  property var rulesRead: null
+  property string rulesRevision: ""
   property var customConfigs: []
+  property string customRevision: ""
   property var settingsData: null
   property var settingsRead: null
   property bool settingsSaving: false
@@ -459,9 +465,16 @@ Item {
     root.helperPresent = true
     root.backendMissing = false
     root.snapshotLoaded = false
+    root.appsLoaded = false
+    root.appsRead = null
+    root.appsLoadFailed = false
+    root.appsRevision = ""
     root.settingsData = null
     root.settingsRead = null
     root.settingsSaving = false
+    root.rulesRead = null
+    root.rulesRevision = ""
+    root.customRevision = ""
     root.starting = false
     // Starting a wrapper is not a successful handshake.
     Qt.callLater(function() {
@@ -484,13 +497,19 @@ Item {
     root.capabilities = ({ connect: false, killSwitch: false, dnsLockdown: false, superStrict: false, serverAutoSelect: false, serverAutoConnect: false })
     root.unavailableReason = ""
     root.unavailableReasonCode = null
-    root.appsLoaded = false
     root.serversLoaded = false
     root.subscriptionsLoaded = false
     root.snapshotLoaded = false
+    root.appsLoaded = false
+    root.appsRead = null
+    root.appsLoadFailed = false
+    root.appsRevision = ""
     root.settingsData = null
     root.settingsRead = null
     root.settingsSaving = false
+    root.rulesRead = null
+    root.rulesRevision = ""
+    root.customRevision = ""
     root.busy = false
     root.activeOperation = ""
     root.activeRequestId = ""
@@ -739,7 +758,11 @@ Item {
   function applySnapshot(data) {
     var norm = Model.normalizeSnapshot(data)
     root.state = norm.state
-    if (norm.revision !== root.revision) root.settingsData = null
+    if (norm.revision !== root.revision) {
+      root.settingsData = null
+      root.appsLoaded = false
+      root.appsRevision = ""
+    }
     root.revision = norm.revision
     root.backendVersion = norm.backendVersion
     root.activeServer = norm.activeServer
@@ -882,7 +905,8 @@ Item {
       method: method,
       params: originalParams,
       needsRevision: hasRevision,
-      settingsRevision: method === "settings.set" ? params.revision : null,
+      expectedRevision: hasRevision && ["settings.set", "rules.set", "rules.import", "servers.remove",
+        "subscriptions.remove", "custom.remove", "custom.import", "free.apply", "apps.set"].indexOf(method) >= 0 ? params.revision : null,
       onDone: onDone,
       onError: onError,
       isUrgent: false,
@@ -908,10 +932,12 @@ Item {
     if (!backendProc.running && !fakeBackend) return
     var next = root._requestQueue.dequeueNext()
     if (!next) return
-    // Never rebase a queued Settings draft onto a newer configuration.
-    if (next.method === "settings.set" && (!root.settingsData || next.settingsRevision !== root.revision)) {
+    // Confirmations and drafts are specific to the snapshot the user reviewed.
+    if ((next.method === "settings.set" && !root.settingsData) ||
+        (next.expectedRevision != null && next.expectedRevision !== root.revision)) {
       root._requestQueue.clearActive()
       if (next.onError) next.onError({ code: "conflict" })
+      else root.setLastError("error.conflict", [], "", next.method)
       root.pumpQueue()
       return
     }
@@ -1268,10 +1294,18 @@ Item {
     root.freeVerification = null
     return sendRequest("free.verify", { id: id }, function(res) {
       root.freeVerification = res
-      if (res && res.id === id && res.ok === true)
-        root.freeServers = root.freeServers.map(function(item) { return item.id === id ? Object.assign({}, item, { status: "verified", latencyMs: res.latencyMs }) : item })
+      // A negative retry supersedes any previous verification for this row.
+      var verified = res && res.id === id && res.ok === true
+      root.freeServers = root.freeServers.map(function(item) {
+        return item.id === id ? Object.assign({}, item, {
+          status: verified ? "verified" : "unverified", latencyMs: verified ? res.latencyMs : null
+        }) : item
+      })
       if (onDone) onDone(res)
     }, function(err) {
+      root.freeServers = root.freeServers.map(function(item) {
+        return item.id === id ? Object.assign({}, item, { status: "unverified", latencyMs: null }) : item
+      })
       root.freeVerification = { id: id, ok: false, error: err.message, errorKey: err.messageKey || root.errorTranslationKey(err.code) }
       if (onError) onError(err)
     })
@@ -1286,23 +1320,57 @@ Item {
   }
 
   // Apps & Routing
+  // apps.list has no revision on the wire and apps.set replaces a whole list.
+  // Never edit data from an earlier snapshot or infer an empty list on failure.
   function getApps(onDone, onError) {
-    return sendRequest("apps.list", {}, function(res) {
-      root.apps = {
-        include: (res && res.include) ? res.include : [],
-        exclude: (res && res.exclude) ? res.exclude : [],
-        running: (res && res.running) ? res.running : [],
-        runningApps: res && Array.isArray(res.runningApps) ? res.runningApps : null
+    var read = {revision: root.revision}
+    root.appsRead = read
+    root.appsLoadFailed = false
+    root.appsLoaded = false
+    function failed(err) {
+      if (root.appsRead === read) {
+        root.appsRead = null
+        root.appsLoadFailed = true
       }
+      if (onError) onError(err)
+    }
+    function validNames(names) {
+      return Array.isArray(names) && names.every(function(name) {
+        return typeof name === "string" && name.trim().length > 0 && name.length <= 256
+      })
+    }
+    return sendRequest("apps.list", {}, function(res) {
+      if (root.appsRead !== read) return failed({code: "cancelled"})
+      if (!root.snapshotLoaded || !read.revision || read.revision !== root.revision) return failed({code: "conflict"})
+      if (!res || !validNames(res.include) || !validNames(res.exclude))
+        return failed({code: "invalid_request", messageKey: "error.protocol"})
+      root.apps = {
+        include: res.include, exclude: res.exclude,
+        running: Array.isArray(res.running) ? res.running : [],
+        runningApps: Array.isArray(res.runningApps) ? res.runningApps : null
+      }
+      root.appsRevision = read.revision
+      root.appsRead = null
       root.appsLoaded = true
       if (onDone) onDone(root.apps)
-    }, onError)
+    }, failed)
   }
 
   function setApps(mode, names, onDone, onError) {
-    return sendRequest("apps.set", { revision: root.revision, mode: mode, names: names }, function(res) {
+    if (!root.snapshotLoaded || !root.appsLoaded || !root.appsRevision || root.appsRevision !== root.revision ||
+        root.routingAppsMode !== mode || root.superStrictMode || root.routingMode !== "split") {
+      if (onError) onError({code: "conflict"})
+      return null
+    }
+    return sendRequest("apps.set", { revision: root.appsRevision, mode: mode, names: names }, function(res) {
+      if (!res || typeof res.revision !== "string" || !res.revision) {
+        root.appsLoaded = false
+        root.appsLoadFailed = true
+        if (onError) onError({code: "invalid_snapshot"})
+        return
+      }
       applySnapshot(res)
-      getApps()
+      root.getApps()
       if (onDone) onDone(res)
     }, onError)
   }
@@ -1343,13 +1411,40 @@ Item {
 
   // Rules
   function getRules(onDone, onError) {
-    return sendRequest("rules.get", {}, function(res) {
-      root.rules = {
-        text: (res && res.text) ? res.text : "",
-        priority: (res && res.priority) ? res.priority : "toggles_first"
+    var read = {revision: root.revision}
+    root.rulesRead = read
+    root.rulesRevision = ""
+    function failed(err) {
+      if (root.rulesRead === read) {
+        root.rulesRead = null
+        if (!onError) root.setLastError(err.messageKey || root.errorTranslationKey(err.code) || "error.generic", [], "", "rules.get")
       }
+      if (onError) onError(err)
+    }
+    return sendRequest("rules.get", {}, function(res) {
+      if (root.rulesRead !== read) return failed({code: "cancelled"})
+      if (!root.snapshotLoaded || !read.revision || read.revision !== root.revision) return failed({code: "conflict"})
+      if (!res || typeof res.text !== "string" || ["toggles_first", "custom_first"].indexOf(res.priority) < 0)
+        return failed({code: "invalid_request", messageKey: "error.protocol"})
+      root.rules = {text: res.text, priority: res.priority}
+      root.rulesRevision = read.revision
+      root.rulesRead = null
       if (onDone) onDone(root.rules)
-    }, onError)
+    }, failed)
+  }
+
+  function acknowledgeRules(res, onDone, onError) {
+    if (!res || !res.revision || typeof res.revision !== "string") {
+      root.rulesRevision = ""
+      if (onError) onError({code: "rules_readback_failed"})
+      return
+    }
+    applySnapshot(res)
+    getRules(function() {
+      if (onDone) onDone(res)
+    }, function() {
+      if (onError) onError({code: "rules_readback_failed"})
+    })
   }
 
   function setRules(text, priority, onDone, onError) {
@@ -1358,9 +1453,7 @@ Item {
       text: text,
       priority: priority
     }, function(res) {
-      applySnapshot(res)
-      getRules()
-      if (onDone) onDone(res)
+      root.acknowledgeRules(res, onDone, onError)
     }, onError)
   }
 
@@ -1370,9 +1463,7 @@ Item {
       text: text,
       format: format || "json"
     }, function(res) {
-      applySnapshot(res)
-      getRules()
-      if (onDone) onDone(res)
+      root.acknowledgeRules(res, onDone, onError)
     }, onError)
   }
 
@@ -1384,8 +1475,18 @@ Item {
 
   // Custom Configurations
   function listCustom(onDone, onError) {
+    var revision = root.revision
+    root.customRevision = ""
     return sendRequest("custom.list", {}, function(res) {
-      root.customConfigs = (res && res.items) ? res.items : []
+      if (revision !== root.revision || !res || !Array.isArray(res.items) ||
+          res.items.some(function(row) { return !row || !row.id || typeof row.name !== "string" })) {
+        var key = revision !== root.revision ? "error.conflict" : "error.protocol"
+        if (onError) onError({code: revision !== root.revision ? "conflict" : "invalid_request", messageKey: key})
+        else root.setLastError(key, [], "", "custom.list")
+        return
+      }
+      root.customRevision = revision
+      root.customConfigs = res.items
       if (onDone) onDone(root.customConfigs)
     }, onError)
   }

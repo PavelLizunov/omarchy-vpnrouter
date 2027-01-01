@@ -120,9 +120,11 @@ for (const [method, field, items, id, extra] of [
   assert.strictEqual(written.at(-1).method, method === 'verifyServer' ? 'servers.verify' : 'free.verify');
   assert.deepStrictEqual(written.at(-1).params, {id});
   reply({id, ok: true, latencyMs: 27, ...extra});
+  if (method === 'verifyFree') assert.equal(root.freeServers[0].status, 'verified');
   assert.match(Model.verificationText(root[field], items, I18n), /Verification passed: .*27\u00a0ms/);
   root[method](id);
   reply({id, ok: false, latencyMs: null, ...extra});
+  if (method === 'verifyFree') assert.equal(root.freeServers[0].status, 'unverified', 'A failed check invalidates the previous selection offer');
   assert.match(Model.verificationText(root[field], items, I18n), /Verification failed:/);
   assert(Model.verificationText(root[field], items, I18n).includes(I18n.t(extra.error ? "backend.connectUnavailable" : "error.generic")));
   root[method](id);
@@ -174,7 +176,8 @@ for (const [values, expected] of [
   [{connected:false,canConnect:true,busy:false,needsSetup:false}, true],
   [{connected:true,canConnect:false,busy:false,needsSetup:false}, true],
   [{connected:true,canConnect:true,busy:true,needsSetup:false}, false],
-  [{connected:false,canConnect:true,busy:false,needsSetup:true}, false]
+  [{connected:false,canConnect:true,busy:false,needsSetup:true}, false],
+  [{connected:true,canConnect:true,busy:false,needsSetup:false,stalled:true}, false]
 ]) {
   assert.strictEqual(binding('ui/HeroCard.qml', /enabled: (.*)/, values), expected);
 }
@@ -489,6 +492,55 @@ console.log('PASS: eight backend error codes use EN/RU catalogs through split wi
   console.log('PASS: settings require a current read, pin revisions, and confirm DNS changes by readback');
 }
 
+{
+  const valid = {include:['Browser'],exclude:['Mail']};
+  const expectBlocked = reason => {
+    const before = written.length;
+    assert(!root.appsLoaded, reason);
+    let status;
+    assert.equal(root.setApps('include',['Chat'],null, err => {status = err.code;}),null);
+    assert.equal(status,'conflict');
+    assert.equal(written.length,before,'An unread list cannot overwrite saved names');
+  };
+  root.applySnapshot(snapshot);
+  root.getApps(); reply(valid);
+  assert(root.appsLoaded);
+  for (const invalid of [{}, {include:[]}, {...valid,include:[false]}, {...valid,exclude:'Mail'}]) {
+    root.getApps(); reply(invalid);
+    expectBlocked('A partial reply is not an empty configuration');
+  }
+  root.getApps(); reply({code:'timeout'},true);
+  expectBlocked('A failed reload disables the previous list');
+  root.getApps(); root.applySnapshot({...snapshot,revision:'moved'}); reply(valid);
+  expectBlocked('The snapshot changed during the read');
+  root.getApps(); root.getApps(); reply(valid);
+  assert(!root.appsLoaded && root.appsRead,'A superseded read cannot unlock the editor');
+  reply(valid);
+  assert(root.appsLoaded && root.appsRevision === 'moved');
+  root.applySnapshot(snapshot);
+  expectBlocked('A snapshot change invalidates both lists');
+  console.log('PASS: application lists require a complete current read before edits');
+}
+
+// Even an ordinary read can reveal a different target between review and dispatch.
+for (const [action, args] of [
+  ['removeServer', ['old']], ['removeCustom', ['old']], ['removeSubscription', ['old']],
+  ['importCustom', ['Fixture', '{}']], ['applyFree', ['old']],
+  ['setApps', ['include', ['Example']]], ['setRules', ['', 'toggles_first']], ['importRules', ['{}', 'json']]
+]) {
+  root.applySnapshot({...snapshot, revision: 'reviewed'});
+  if (action === 'setApps') {root.getApps();reply({include:[],exclude:[]});}
+  root.refreshSnapshot();
+  const before = written.length;
+  let error;
+  assert(root[action](...args, () => assert.fail('Unexpected write'), err => { error = err.code; }));
+  reply({...snapshot, revision: 'changed'});
+  assert.equal(error, 'conflict', action);
+  assert.equal(written.length, before, 'A stale ' + action + ' cannot be sent');
+}
+root.applySnapshot(snapshot);
+console.log('PASS: confirmed changes and editor drafts stay pinned to the reviewed revision');
+
 // Every public request wrapper must finalize a wire error once and permit retry.
 const requestActions = [
   ['refreshSnapshot',[]], ['connect',[]], ['autoConnect',[]], ['disconnect',[]], ['cancel',['fixture-target']],
@@ -507,6 +559,7 @@ const exercisedMethods = new Set();
 for (const [action,args] of requestActions) {
   root.state='disconnected';root.capabilities={connect:true,serverAutoSelect:true};root.configMode='custom';root.activeServer='Fixture';
   if (action==='autoConnect') {root.capabilities.serverAutoConnect=true;root.configMode='subscribe';}
+  if (action==='setApps') {root.getApps();reply({include:[],exclude:[]});}
   if (action==='setSettings') {root.getSettings();reply({mtu:1420,strictDns:true});}
   root.clearLastError();
   let successes=0, failures=0, notices=0;
