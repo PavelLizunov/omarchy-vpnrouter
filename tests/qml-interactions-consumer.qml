@@ -35,6 +35,7 @@ Rectangle {
   property string lastCancelId: ""
   property string route: "split"
   property string appRule: "include"
+  property string configRevision: "fixture"
   property var includes: ["chromium"]
   property var excludes: ["thunderbird"]
   property string selectedServer: "manual"
@@ -74,7 +75,7 @@ Rectangle {
     var capabilities = {connect:fixture.stateName !== "connected",superStrict:true}
     if (fixture.serverAutoSelectAvailable) capabilities.serverAutoSelect = true
     if (fixture.serverAutoConnectAvailable) capabilities.serverAutoConnect = true
-    return {state:fixture.stateName,busy:fixture.serverBusy,telemetry:fixture.sessionTelemetry,revision:"fixture",activeServer:(fixture.servers.find(function(x){return x.id===fixture.selectedServer}) || {name:fixture.selectedServer}).name,routingMode:fixture.route,routingAppsMode:fixture.appRule,configMode:"generated",superStrictMode:fixture.savedSettings.superStrictMode===true,superStrictState:"network_blocked",capabilities:capabilities}
+    return {state:fixture.stateName,busy:fixture.serverBusy,telemetry:fixture.sessionTelemetry,revision:fixture.configRevision,activeServer:(fixture.servers.find(function(x){return x.id===fixture.selectedServer}) || {name:fixture.selectedServer}).name,routingMode:fixture.route,routingAppsMode:fixture.appRule,configMode:"generated",superStrictMode:fixture.savedSettings.superStrictMode===true,superStrictState:"network_blocked",capabilities:capabilities}
   }
   function complete(request, forcedError) {
     var method=request.method, p=request.params, result=fixture.snapshot(), error=null
@@ -137,7 +138,7 @@ Rectangle {
     if(fail) fixture.failNext=""
     Qt.callLater(function(){fixture.complete(request,fail)})
   }
-  function release(error) { var request=fixture.held;fixture.held=null;fixture.holdMethod="";fixture.complete(request,error) }
+  function release(error,nextHold) { var request=fixture.held;fixture.held=null;fixture.holdMethod=nextHold || "";fixture.complete(request,error) }
   Vpn.Service { id: backend; processDisabled:true;fakeBackend:fixture.respond }
   Vpn.BarWidget { id: barStateProbe; service: backend; settings: ({locale: fixture.locale}); visible: false }
   Vpn.Panel { id: consumer;objectName:"consumer";width:parent.width;height:parent.height;mode:"advanced";service:backend }
@@ -590,6 +591,128 @@ Rectangle {
       equal(JSON.stringify(geometry()),initial,"Disclosure/search/window updates keep panel geometry")
       console.log("QML_PASS appsDiscovery disclosure-return-space-pointer search-add-remove live-window-class-wayland-refresh manual-wire-rejection-retry-keyboard-pointer stable-geometry")
     }
+    function appsScroll() {
+      var records=[],names=[]
+      for(var i=0;i<60;i++) records.push({name:"App"+(100+i),desktopId:"fixture.desktop"})
+      for(i=0;i<70;i++) records.push({name:"process"+(100+i)})
+      for(i=0;i<12;i++) names.push("saved"+i)
+      fixture.appRule="exclude";fixture.appRecords=records;fixture.excludes=names
+      backend.applySnapshot(fixture.snapshot());go("apps")
+      var apps=page("Apps"),view=byName("vpnContentViewport"),manual=field(apps,"apps.customAppPlaceholder")
+      function row() {return byName("vpnAppRow-App130")}
+      function rowY() {return row().mapToItem(view,0,0).y}
+      function holdStatus() {
+        fixture.holdMethod="snapshot";backend.refreshSnapshot();wait(20)
+        expect(fixture.held && fixture.held.method==="snapshot","Status read is in flight")
+      }
+      function checkPoll(control) {
+        var before=view.contentY
+        holdStatus()
+        var keptFocus=control.activeFocus && control.enabled
+        fixture.release(false);wait(45)
+        equal(view.contentY,before,"A poll must not scroll to a previously focused control")
+        expect(keptFocus && control.activeFocus,"Polling does not interrupt input or keyboard focus")
+      }
+      fill(manual,"ExactCase")
+      for(i=0;i<7;i++) {mouseWheel(view,125,Math.floor(view.height/2),0,-120,Qt.NoButton);wait(65)}
+      wait(400)
+      expect(!view.moving && manual.mapToItem(view,0,manual.height).y<0,"Wheel moved past manual entry")
+      checkPoll(manual)
+      var polls=count("snapshot"),scrolled=view.contentY
+      fixture.stateName="connected";backend.applySnapshot(fixture.snapshot())
+      tryVerify(function(){return count("snapshot")>polls && !backend.activeRequestId},3000,"The open connected panel polls automatically")
+      wait(40);equal(view.contentY,scrolled,"A real timer tick preserves the wheel position")
+      fixture.stateName="disconnected";backend.applySnapshot(fixture.snapshot())
+      equal(manual.text,"ExactCase")
+      keyClick(Qt.Key_Tab);wait(35)
+      var submit=button(apps,"apps.addApp")
+      expect(submit.activeFocus && submit.mapToItem(view,0,0).y>=-1,"Tab still reveals the next control")
+      var action=button(row(),"action.add")
+      action.forceActiveFocus();wait(35)
+      expect(rowY()>=-row().height && rowY()<view.height,"A new keyboard target is revealed")
+      view.contentY=250;wait(30);checkPoll(action)
+      for(i=0;i<3;i++) apps.windowToplevels=[{lastIpcObject:{class:"App110",title:"title"+i}}]
+      wait(30)
+      expect(action===button(row(),"action.add") && action.activeFocus,"Window title changes retain an unchanged row")
+      view.contentY+=rowY()-130;wait(25)
+      var before=rowY(),writes=count("apps.set")
+      var reads=count("apps.list")
+      holdStatus();mouseClick(action);wait(25)
+      expect(apps.pending && !action.enabled,"The first queued edit locks the list even during polling")
+      apps.addApp("Other")
+      equal(count("apps.set"),writes,"The write waits for the status reply")
+      fixture.release(false,"apps.set");wait(20)
+      equal(fixture.held.params.revision,"fixture")
+      // The backend can emit the new state before acknowledging the write.
+      fixture.configRevision="after-add";backend.handleEvent("state",fixture.snapshot());wait(35)
+      equal(rowY(),before,"An early state event cannot collapse the picker")
+      fixture.release(false,"apps.list");wait(45)
+      expect(fixture.held && fixture.held.method==="apps.list" && apps.pending,"Readback locks edits")
+      equal(rowY(),before,"Readback keeps the visible app in place")
+      apps.addApp("Other");equal(count("apps.set"),writes+1)
+      fixture.release(false);wait(80)
+      equal(count("apps.list"),reads+1,"The state event and write acknowledgement share one readback")
+      equal(rowY(),before,"An exclusion inserted above the visible app does not move it")
+      equal(JSON.stringify(backend.apps.exclude),JSON.stringify(names.concat(["App130"])))
+      equal(JSON.stringify(backend.apps.include),'["chromium"]')
+      equal(manual.text,"ExactCase","Selecting a suggestion preserves the manual draft")
+      activate(byName("vpnOtherProcessesToggle"))
+      var process=byName("vpnAppRow-process140")
+      view.contentY+=process.mapToItem(view,0,0).y-140;wait(25)
+      fixture.holdMethod="apps.list";mouseClick(button(process,"action.add"));wait(45)
+      view.contentY+=210;wait(20)
+      before=process.mapToItem(view,0,0).y
+      fixture.release(false);wait(55)
+      equal(byName("vpnAppRow-process140").mapToItem(view,0,0).y,before,"Readback respects more recent scrolling")
+      expect(backend.apps.exclude.indexOf("process140")!==-1 && apps.otherProcessesExpanded)
+      equal(count("apps.set"),writes+2,"Two distinct clicks send exactly two changes")
+      holdStatus();apps.addApp("Stale")
+      fixture.configRevision="other-profile";fixture.excludes=["Unrelated"]
+      fixture.release(false,"apps.list");wait(40)
+      equal(count("apps.set"),writes+2,"A queued edit cannot overwrite a newer profile")
+      expect(apps.pending && !manual.visible,"A profile switch does not expose the previous list")
+      fixture.release(false);wait(45)
+      equal(JSON.stringify(backend.apps.exclude),'["Unrelated"]')
+      fixture.holdMethod="apps.list";apps.addApp("App130");wait(40)
+      expect(apps.pending && manual.visible,"A delayed confirmation keeps the disabled editor in place")
+      fixture.release(true);wait(40)
+      expect(!manual.visible && apps.pending,"Readback failure hides the stale list")
+      activate(byName("vpnReloadApps"))
+      equal(JSON.stringify(backend.apps.exclude),'["Unrelated","App130"]',"Retry displays the saved list without resubmitting")
+      equal(count("apps.set"),writes+3)
+      console.log("QML_PASS appsScroll wheel status focus window-titles exclusion readback queued-edits stale-profile")
+    }
+    function listPolling() {
+      var rows=[]
+      for(var i=0;i<20;i++) rows.push({id:"row"+i,name:"Fixture "+i,protocol:"vless",source:"manual",serverCount:1,enabled:true})
+      fixture.servers=rows;fixture.subscriptions=rows;fixture.free=rows
+      function check(view,control,offset) {
+        control.forceActiveFocus();wait(35)
+        expect(control.activeFocus,"List action has keyboard focus")
+        view.contentY=offset;wait(25)
+        var before=view.contentY
+        fixture.holdMethod="snapshot";backend.refreshSnapshot();wait(15)
+        var keptFocus=control.activeFocus && control.enabled
+        fixture.release(false);wait(45)
+        equal(view.contentY,before,"Polling must not pull the list to an offscreen action")
+        expect(keptFocus && control.activeFocus,"A status read does not disable the focused list action")
+      }
+      for(var tab of ["servers","free","subscriptions"]) {
+        go(tab)
+        var view=byName(tab==="servers"?"vpnServerListViewport":"vpnContentViewport")
+        expect(view.contentHeight>view.height*1.5,"Scrollable "+tab+" fixture")
+        if(tab!=="subscriptions") {
+          var row=byName(tab==="servers"?"vpnServerRow-row0":"vpnFreeRow-row0")
+          check(view,fixture.find(row,function(x){return x.tooltipText===backend.tr("action.test")}),view.contentHeight-view.height)
+        }
+        if(tab==="servers") backend.serversTotal=21
+        else if(tab==="free") backend.freeTotal=21
+        else backend.subscriptionsTotal=21
+        wait(30)
+        check(view,byName("vpnLoadMore"+({servers:"Servers",free:"FreePool",subscriptions:"Subscriptions"})[tab]),0)
+      }
+      console.log("QML_PASS listPolling server-probes free-probes pagination")
+    }
     function includeReviewInCapture() {
       // The preview renderer grabs only the root item's subtree. Include Qt's
       // overlay at the same origin after checking the actual popup and focus.
@@ -718,6 +841,8 @@ Rectangle {
       else if(fixture.suite==="settings") settings()
       else if(fixture.suite==="routing") routing()
       else if(fixture.suite==="appsDiscovery") appsDiscovery()
+      else if(fixture.suite==="appsScroll") appsScroll()
+      else if(fixture.suite==="listPolling") listPolling()
       else if(fixture.suite==="actions") actions()
       else if(fixture.suite==="keyboard") keyboard()
       else if(fixture.suite==="pointerForms") pointerForms()

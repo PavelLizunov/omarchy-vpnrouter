@@ -94,8 +94,10 @@ Ui.Panel {
   }
 
   function reloadVisibleApps() {
+    // apps.set performs its own readback even when a state event announcing
+    // the new revision arrives before the write acknowledgement.
     if (!root.opened || !root.service || !root.service.snapshotLoaded || root.service.busy ||
-        root.service.transportStalled || root.service.appsLoaded || root.service.appsRead ||
+        root.service.transportStalled || root.service.appsLoaded || root.service.appsRead || root.service.confirmingApps ||
         (root.mode === "advanced" && root.currentTab !== "apps")) return
     root.service.getApps()
   }
@@ -497,6 +499,7 @@ Ui.Panel {
               width: parent.width
               onLoaded: visited = true
               sourceComponent: VpnUi.AppsView {
+                viewport: flickableContent
                 appLibrary: root.hostWidget && root.hostWidget.effectiveShell ? root.hostWidget.effectiveShell.appLibrary : null
                 service: root.service
                 i18nRevision: root.i18nRevision

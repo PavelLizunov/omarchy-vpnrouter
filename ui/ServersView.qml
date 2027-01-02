@@ -113,7 +113,7 @@ Item {
           objectName: "vpnServerAutoSelect"
           visible: root.autoSelectAvailable
           enabled: visible && root.service.serversLoaded && root.service.servers.length > 0 &&
-            !root.service.activeOperation && !root.service.busy && !root.service.controlPending && !root.service.transportStalled && !root.service.unconfirmedTunnel
+            !root.service.foregroundPending && !root.service.busy && !root.service.controlPending && !root.service.transportStalled && !root.service.unconfirmedTunnel
           busy: root.autoSelecting
           text: root.tr(root.autoSelecting ? "servers.autoSelecting" : "servers.autoSelect")
           onClicked: {
@@ -483,7 +483,7 @@ Item {
                     busy: serverRowRect.probeOperation === "test"
                     tooltipText: root.tr("action.test")
                     accessibleLabel: root.tr("action.testNamed", [root.labels[modelData.id]])
-                    enabled: !!root.service && !root.service.activeOperation
+                    enabled: !!root.service && !root.service.foregroundPending
                     onClicked: if (root.service) root.service.testServer(modelData.id)
                   }
 
@@ -492,7 +492,7 @@ Item {
                     busy: serverRowRect.probeOperation === "verify"
                     tooltipText: root.tr("action.verify")
                     accessibleLabel: root.tr("action.verifyNamed", [root.labels[modelData.id]])
-                    enabled: !!root.service && !root.service.activeOperation
+                    enabled: !!root.service && !root.service.foregroundPending
                     onClicked: if (root.service) root.service.verifyServer(modelData.id)
                   }
 
@@ -516,7 +516,7 @@ Item {
           objectName: "vpnLoadMoreServers"
           text: root.tr("list.loadMore")
           visible: !root.showImportBox && !!root.service && root.service.servers.length < root.service.serversTotal
-          enabled: !!root.service && !root.service.activeOperation
+          enabled: !!root.service && !root.service.foregroundPending
           onClicked: root.service.listServers(root.service.servers.length, 100)
         }
       }

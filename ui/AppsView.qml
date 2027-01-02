@@ -14,11 +14,14 @@ Item {
   id: root
   objectName: "vpnAppsView"
   property var service: null
+  property Flickable viewport: null
   property var appLibrary: null
   property int i18nRevision: service ? service.i18nRevision : 0
   property string searchQuery: ""
   readonly property bool editableMode: !!root.service && root.routingMode === "split" && !root.service.superStrictMode
-  readonly property bool pending: !root.editableMode || !root.service.appsLoaded || !!root.service.activeOperation || !!root.service.transportStalled
+  readonly property bool pending: !root.editableMode || !root.service.appsLoaded ||
+    !!root.service.foregroundPending || !!root.service.transportStalled
+  readonly property bool showList: root.editableMode && (root.service.appsLoaded || root.service.confirmingApps)
 
   function tr(key, args) {
     var _ = root.i18nRevision
@@ -38,6 +41,12 @@ Item {
   readonly property var runningApps: root.suggestions.filter(function(app) { return !!app.desktopId || app.hasWindow })
   readonly property var otherProcesses: root.suggestions.filter(function(app) { return !app.desktopId && !app.hasWindow })
   readonly property bool hasSuggestions: !!(service && service.apps && Array.isArray(service.apps.runningApps))
+
+  // Group membership uses live window metadata. A Repeater only needs the
+  // displayed fields, so an unchanged group keeps its buttons and focus.
+  function rowData(app) {
+    return {name: app.name, displayName: app.displayName, icon: app.icon}
+  }
 
   function appIconSource(name) {
     // Match the dock: the shell index also finds icons added after startup.
@@ -76,7 +85,7 @@ Item {
       i18nRevision: root.i18nRevision
     }
     Text {
-      visible: root.editableMode && !root.service.appsLoaded
+      visible: root.editableMode && !root.showList
       width: parent.width
       text: root.tr(root.service && root.service.appsLoadFailed ? "apps.unavailable" : "home.appsLoading")
       textFormat: Text.PlainText
@@ -87,8 +96,8 @@ Item {
     }
     Button {
       objectName: "vpnReloadApps"
-      visible: root.editableMode && !root.service.appsLoaded && !root.service.appsRead
-      enabled: visible && !root.service.transportStalled && !root.service.activeOperation
+      visible: root.editableMode && !root.showList && !root.service.appsRead
+      enabled: visible && !root.service.transportStalled && !root.service.foregroundPending
       text: root.tr("apps.reload")
       onClicked: root.service.getApps()
     }
@@ -96,10 +105,20 @@ Item {
   Column {
     id: appEditor
     objectName: "vpnAppListEditor"
-    visible: root.editableMode && root.service.appsLoaded
+    visible: root.showList
     y: column.implicitHeight + column.spacing
     width: parent.width
     spacing: column.spacing
+    // When the saved list grows above the viewport, keep the picker anchored
+    // to where the user is now, even if they scrolled while waiting.
+    property real previousHeaderY: -1
+    onPositioningComplete: {
+      var delta = runningHeader.y - previousHeaderY
+      var view = root.viewport
+      if (previousHeaderY >= 0 && delta && visible && view && runningHeader.mapToItem(view, 0, 0).y <= delta)
+        view.contentY = Math.max(0, view.contentY + delta)
+      previousHeaderY = runningHeader.y
+    }
     Text {
       textFormat: Text.PlainText
       width: parent.width
@@ -214,6 +233,7 @@ Item {
     }
 
     Text {
+      id: runningHeader
       textFormat: Text.PlainText
       text: root.tr("apps.runningHeader")
       color: Commons.Color.popups.text
@@ -349,7 +369,7 @@ Item {
       }
     }
     Repeater {
-      model: root.runningApps
+      model: root.runningApps.map(root.rowData)
       delegate: applicationRow
     }
     Button {
@@ -361,7 +381,7 @@ Item {
       onClicked: root.otherProcessesExpanded = !root.otherProcessesExpanded
     }
     Repeater {
-      model: root.otherProcessesExpanded ? root.otherProcesses : []
+      model: root.otherProcessesExpanded ? root.otherProcesses.map(root.rowData) : []
       delegate: applicationRow
     }
 

@@ -383,7 +383,7 @@ Item {
       objectName: "vpnLoadMoreSubscriptions"
       text: root.tr("list.loadMore")
       visible: !root.showAddForm && !!root.service && root.service.subscriptions.length < root.service.subscriptionsTotal
-      enabled: !!root.service && !root.service.activeOperation
+      enabled: !!root.service && !root.service.foregroundPending
       onClicked: root.service.listSubscriptions(root.service.subscriptions.length, 100)
     }
   }

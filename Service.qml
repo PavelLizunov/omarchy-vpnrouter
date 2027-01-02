@@ -125,6 +125,12 @@ Item {
 
   // Active in-flight operation description (for pending/busy indicator)
   property string activeOperation: ""
+  // A periodic status read must not disable the focused control. Once an
+  // action queues behind it, lock the form before a second click can enqueue
+  // another full-list replacement against the same revision.
+  property bool _queueWaiting: false
+  readonly property bool foregroundPending: !!activeOperation &&
+    (activeOperation !== "snapshot" || !snapshotLoaded || _queueWaiting)
   // A click can arrive while the panel is still loading. Keep cancellation
   // attached to the requested action, never to the read in front of it.
   property var queuedConnection: null
@@ -155,6 +161,16 @@ Item {
   property bool appsLoadFailed: false
   property string appsRevision: ""
   property var appsRead: null
+  // Only the current write and its matching readback can retain the old
+  // rows on screen. appsLoaded remains the authority for editing them.
+  readonly property bool confirmingApps: {
+    if (!snapshotLoaded || appsLoadFailed) return false
+    if (activeOperation === "apps.set") {
+      var request = root._requestQueue.getActive()
+      return !!request && request.params.mode === routingAppsMode
+    }
+    return !!appsRead && appsRead.readbackMode === routingAppsMode && appsRead.revision === revision
+  }
   property var apps: ({ include: [], exclude: [], running: [] })
   property var profiles: []
   property var rules: ({ text: "", priority: "toggles_first" })
@@ -931,6 +947,7 @@ Item {
     if (root.transportStalled) return
     if (!backendProc.running && !fakeBackend) return
     var next = root._requestQueue.dequeueNext()
+    root._queueWaiting = root._requestQueue.size() > 0
     if (!next) return
     // Confirmations and drafts are specific to the snapshot the user reviewed.
     if ((next.method === "settings.set" && !root.settingsData) ||
@@ -1322,8 +1339,8 @@ Item {
   // Apps & Routing
   // apps.list has no revision on the wire and apps.set replaces a whole list.
   // Never edit data from an earlier snapshot or infer an empty list on failure.
-  function getApps(onDone, onError) {
-    var read = {revision: root.revision}
+  function getApps(onDone, onError, readbackMode) {
+    var read = {revision: root.revision, readbackMode: readbackMode}
     root.appsRead = read
     root.appsLoadFailed = false
     root.appsLoaded = false
@@ -1350,8 +1367,8 @@ Item {
         runningApps: Array.isArray(res.runningApps) ? res.runningApps : null
       }
       root.appsRevision = read.revision
-      root.appsRead = null
       root.appsLoaded = true
+      root.appsRead = null
       if (onDone) onDone(root.apps)
     }, failed)
   }
@@ -1370,7 +1387,7 @@ Item {
         return
       }
       applySnapshot(res)
-      root.getApps()
+      root.getApps(null, null, mode)
       if (onDone) onDone(res)
     }, onError)
   }

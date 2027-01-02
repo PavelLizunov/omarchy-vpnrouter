@@ -205,7 +205,7 @@ Item {
               busy: freeRow.probeOperation === "test"
               tooltipText: root.tr("action.test")
               accessibleLabel: root.tr("action.testNamed", [title.text])
-              enabled: !!root.service && !root.service.activeOperation && !root.service.transportStalled
+              enabled: !!root.service && !root.service.foregroundPending && !root.service.transportStalled
               onClicked: if (root.service) root.service.testFree(modelData.id)
             }
 
@@ -214,7 +214,7 @@ Item {
               busy: freeRow.probeOperation === "verify"
               tooltipText: root.tr("action.verify")
               accessibleLabel: root.tr("action.verifyNamed", [title.text])
-              enabled: !!root.service && !root.service.activeOperation && !root.service.transportStalled
+              enabled: !!root.service && !root.service.foregroundPending && !root.service.transportStalled
               onClicked: if (root.service) root.service.verifyFree(modelData.id)
             }
 
@@ -223,7 +223,7 @@ Item {
               visible: modelData.status === "verified"
               text: root.tr("free.apply")
               variant: "normal"
-              enabled: modelData.status === "verified" && !!root.service && !root.service.activeOperation && !root.service.transportStalled
+              enabled: modelData.status === "verified" && !!root.service && !root.service.foregroundPending && !root.service.transportStalled
               onClicked: if (root.review) root.review.ask("free", modelData, title.text, apply)
             }
           }
@@ -234,7 +234,7 @@ Item {
       objectName: "vpnLoadMoreFreePool"
       text: root.tr("list.loadMore")
       visible: !!root.service && root.service.freeServers.length < root.service.freeTotal
-      enabled: !!root.service && !root.service.activeOperation && !root.service.transportStalled
+      enabled: !!root.service && !root.service.foregroundPending && !root.service.transportStalled
       onClicked: root.service.listFree(root.service.freeServers.length, 100)
     }
   }
