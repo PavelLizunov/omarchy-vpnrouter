@@ -1,5 +1,5 @@
 import QtQuick
-import "../lib/Focus.js" as Focus
+import "../lib/Model.js" as Model
 import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/I18n.js" as I18n
@@ -9,6 +9,11 @@ Item {
   objectName: "vpnProfilesView"
 
   property var service: null
+  readonly property bool multiple: !!root.service && root.service.profiles.filter(function(row) { return row.selected }).length > 1
+  readonly property var labels: {
+    var _ = root.i18nRevision
+    return Model.entryLabels(root.service ? root.service.profiles : [], "profiles.title", ({t: root.tr}))
+  }
   readonly property bool loading: !!service && ["profiles.list", "profiles.refresh"].indexOf(service.activeOperation) !== -1
   readonly property bool loadFailed: !!service && !!service.lastError && ["profiles.list", "profiles.refresh"].indexOf(service.lastErrorMethod) !== -1
   property int i18nRevision: service ? service.i18nRevision : 0
@@ -77,95 +82,84 @@ Item {
       }
     }
 
+    Text {
+      visible: root.multiple
+      width: parent.width
+      text: root.tr("profiles.selectHint")
+      textFormat: Text.PlainText
+      wrapMode: Text.Wrap
+      color: Commons.Color.popups.text
+      font.family: Commons.Style.font.family
+      font.pixelSize: Commons.Style.font.bodySmall
+    }
+
     // Profiles list
     Repeater {
       model: root.service ? root.service.profiles : []
 
       Ui.CursorSurface {
+        id: entry
+        objectName: "vpnEntry-profiles-" + modelData.id
         width: column.width
-        height: profileRow.implicitHeight + Commons.Style.space(16)
+        height: content.implicitHeight + Commons.Style.space(20)
         radius: Commons.Style.cornerRadius
         current: modelData.selected === true
-        hasCursor: profMouse.containsMouse || activeFocus
+        hasCursor: nameMouse.containsMouse || choose.activeFocus
         foreground: Commons.Color.popups.text
 
-        Row {
-          id: profileRow
-          z: 1
-          anchors.fill: parent
-          anchors.margins: Commons.Style.space(8)
-          spacing: Commons.Style.space(10)
-
-          // Selection Radio
-          Rectangle {
-            width: Commons.Style.space(18)
-            height: width
-            radius: width / 2
-            anchors.verticalCenter: parent.verticalCenter
-            color: "transparent"
-            border.color: modelData.selected ? Commons.Color.accent : Commons.Color.popups.text
-            border.width: 2
-
-            Rectangle {
-              visible: modelData.selected
-              width: Commons.Style.space(8)
-              height: width
-              radius: width / 2
-              anchors.centerIn: parent
-              color: Commons.Color.accent
-            }
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width - actBtn.width - Commons.Style.space(50)
-            text: modelData.name || modelData.id
-            color: Commons.Color.popups.text
-            font.family: Commons.Style.font.family
-            font.pixelSize: Commons.Style.font.bodySmall
-            anchors.verticalCenter: parent.verticalCenter
-            id: fullName1
-            elide: Text.ElideMiddle
-            activeFocusOnTab: truncated
-            Accessible.role: Accessible.StaticText
-            Accessible.name: text
-            onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(fullName1) })
-            HoverHandler { id: nameHover1 }
-            Ui.PanelToolTip {
-              width: Math.min(implicitWidth, Commons.Style.space(360))
-              visible: fullName1.truncated && (nameHover1.hovered || fullName1.activeFocus)
-              text: fullName1.text
-              timeout: 0
-              contentItem: Text {
-                width: Math.min(implicitWidth, Commons.Style.space(340))
-                text: fullName1.text
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: Commons.Color.tooltip.text
-                font.family: Commons.Style.font.family
-                font.pixelSize: Commons.Style.font.bodySmall
-                padding: Commons.Style.spacing.controlPaddingX
-              }
-            }
-          }
-
-          Button {
-            id: actBtn
-            text: root.tr("profiles.select")
-            variant: modelData.selected ? "subtle" : "normal"
-            enabled: !modelData.selected
-            anchors.verticalCenter: parent.verticalCenter
-            onClicked: if (root.service) root.service.selectProfiles([modelData.id])
-          }
+        function select() {
+          if (choose.enabled && root.service) root.service.selectProfiles([modelData.id])
         }
 
-        MouseArea {
-          id: profMouse
-          anchors.fill: parent
-          anchors.rightMargin: actBtn.width + Commons.Style.space(16)
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: if (root.service) root.service.selectProfiles([modelData.id])
+        Grid {
+          id: content
+          x: Commons.Style.space(10); y: x
+          width: parent.width - x * 2
+          columnSpacing: Commons.Style.space(10)
+          rowSpacing: Commons.Style.space(6)
+          columns: title.implicitWidth + commands.implicitWidth + columnSpacing <= width ? 2 : 1
+
+          Item {
+            width: content.columns === 1 ? content.width : content.width - commands.implicitWidth - content.columnSpacing
+            height: content.columns === 1 ? title.implicitHeight : Math.max(commands.implicitHeight, title.implicitHeight)
+            EntryName {
+              id: title
+              width: parent.width
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.labels[modelData.id] || ""
+            }
+            MouseArea {
+              id: nameMouse
+              anchors.fill: parent
+              enabled: choose.enabled
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: entry.select()
+            }
+          }
+          Row {
+            id: commands
+            spacing: Commons.Style.space(12)
+            Item {
+              visible: entry.current
+              width: selected.implicitWidth
+              height: Commons.Style.spacing.controlHeight
+              EntryName {
+                id: selected
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.tr("profiles.selected")
+                font.pixelSize: Commons.Style.font.bodySmall
+              }
+            }
+            Button {
+              id: choose
+              visible: !entry.current
+              enabled: visible && !!root.service && !root.service.busy && !root.service.transportStalled
+              text: root.tr("profiles.select")
+              accessibleLabel: root.tr("action.selectNamed", [title.text])
+              onClicked: entry.select()
+            }
+          }
         }
       }
     }

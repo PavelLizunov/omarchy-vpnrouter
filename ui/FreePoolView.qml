@@ -1,5 +1,4 @@
 import QtQuick
-import "../lib/Focus.js" as Focus
 import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/Model.js" as Model
@@ -10,6 +9,11 @@ Item {
   objectName: "vpnFreePoolView"
 
   property var service: null
+  property var review: null
+  readonly property var labels: {
+    var _ = root.i18nRevision
+    return Model.entryLabels(root.service ? root.service.freeServers : [], "free.fallbackName", ({t: root.tr}))
+  }
   readonly property bool loading: !!service && ["free.list", "free.refresh"].indexOf(service.activeOperation) !== -1
   readonly property bool loadFailed: !!service && !!service.lastError && ["free.list", "free.refresh"].indexOf(service.lastErrorMethod) !== -1
   property bool showLatency: true
@@ -118,63 +122,25 @@ Item {
         readonly property string probeOperation: Model.probeOperation(root.service, "free", modelData.id)
         objectName: "vpnFreeRow-" + modelData.id
         width: column.width
-        height: rowItem.implicitHeight + Commons.Style.space(14)
+        height: rowItem.implicitHeight + Commons.Style.space(20)
         radius: Commons.Style.cornerRadius
         color: Commons.Style.normalFill
         borderSpec: Commons.Border.controlSpec("normal", Commons.Color.popups.text, Commons.Color.accent)
 
-        Row {
+        Column {
           id: rowItem
-          anchors.fill: parent
-          anchors.margins: Commons.Style.space(8)
-          spacing: Commons.Style.space(10)
-
-          Text {
-            textFormat: Text.PlainText
-            text: "󰇧"
-            color: Commons.Color.accent
-            font.family: Commons.Style.font.family
-            font.pixelSize: Commons.Style.font.icon
-            anchors.verticalCenter: parent.verticalCenter
+          x: Commons.Style.space(10); y: x
+          width: parent.width - x * 2
+          spacing: Commons.Style.space(8)
+          EntryName {
+            id: title
+            width: parent.width
+            text: root.labels[modelData.id] || ""
           }
 
           Column {
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - freeActions.width - Commons.Style.space(50)
-            spacing: Commons.Style.space(2)
-
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              text: modelData.name || root.tr("free.fallbackName")
-              color: Commons.Color.popups.text
-              font.family: Commons.Style.font.family
-              font.pixelSize: Commons.Style.font.bodySmall
-              id: fullName1
-              elide: Text.ElideMiddle
-              activeFocusOnTab: truncated
-              Accessible.role: Accessible.StaticText
-              Accessible.name: text
-              onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(fullName1) })
-              HoverHandler { id: nameHover1 }
-              Ui.PanelToolTip {
-                width: Math.min(implicitWidth, Commons.Style.space(360))
-                visible: fullName1.truncated && (nameHover1.hovered || fullName1.activeFocus)
-                text: fullName1.text
-                timeout: 0
-                contentItem: Text {
-                  width: Math.min(implicitWidth, Commons.Style.space(340))
-                  text: fullName1.text
-                  textFormat: Text.PlainText
-                  wrapMode: Text.Wrap
-                  color: Commons.Color.tooltip.text
-                  font.family: Commons.Style.font.family
-                  font.pixelSize: Commons.Style.font.bodySmall
-                  padding: Commons.Style.spacing.controlPaddingX
-                }
-              }
-            }
-
+            width: parent.width
+            spacing: Commons.Style.space(6)
             Row {
               height: latencyPill.height
               spacing: Commons.Style.space(6)
@@ -219,32 +185,46 @@ Item {
             }
           }
 
-          Row {
+          Text {
+            objectName: "vpnFreeAdmission-" + modelData.id
+            width: parent.width
+            text: root.tr(modelData.status === "verified" ? "free.verified" : "free.verifyFirst")
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: Commons.Color.popups.text
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.bodySmall
+          }
+          Flow {
             id: freeActions
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Commons.Style.space(4)
+            width: parent.width
+            spacing: Commons.Style.space(8)
 
             IconButton {
               icon: "󰓅"
               busy: freeRow.probeOperation === "test"
               tooltipText: root.tr("action.test")
-              enabled: !!root.service && !root.service.activeOperation
+              accessibleLabel: root.tr("action.testNamed", [title.text])
+              enabled: !!root.service && !root.service.foregroundPending && !root.service.transportStalled
               onClicked: if (root.service) root.service.testFree(modelData.id)
             }
 
-            IconButton {
-              icon: "󰄬"
+            Button {
+              text: root.tr("free.check")
               busy: freeRow.probeOperation === "verify"
               tooltipText: root.tr("action.verify")
-              enabled: !!root.service && !root.service.activeOperation
+              accessibleLabel: root.tr("action.verifyNamed", [title.text])
+              enabled: !!root.service && !root.service.foregroundPending && !root.service.transportStalled
               onClicked: if (root.service) root.service.verifyFree(modelData.id)
             }
 
             Button {
+              id: apply
+              visible: modelData.status === "verified"
               text: root.tr("free.apply")
               variant: "normal"
-              enabled: modelData.status === "verified" && !!root.service && !root.service.activeOperation
-              onClicked: if (root.service) root.service.applyFree(modelData.id)
+              enabled: modelData.status === "verified" && !!root.service && !root.service.foregroundPending && !root.service.transportStalled
+              onClicked: if (root.review) root.review.ask("free", modelData, title.text, apply)
             }
           }
         }
@@ -254,7 +234,7 @@ Item {
       objectName: "vpnLoadMoreFreePool"
       text: root.tr("list.loadMore")
       visible: !!root.service && root.service.freeServers.length < root.service.freeTotal
-      enabled: !!root.service && !root.service.activeOperation
+      enabled: !!root.service && !root.service.foregroundPending && !root.service.transportStalled
       onClicked: root.service.listFree(root.service.freeServers.length, 100)
     }
   }

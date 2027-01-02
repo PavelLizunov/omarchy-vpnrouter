@@ -10,7 +10,9 @@ Ui.BorderSurface {
   id: root
   property string text: ""
   property bool error: false
+  property Item errorField: null
   property string dismissLabel: ""
+  property bool dismissible: !!dismissLabel
   // The shared panel notice also inherits the service without changing its host.
   property var service: {
     var owner = parent
@@ -19,6 +21,8 @@ Ui.BorderSurface {
   }
   property int i18nRevision: service ? service.i18nRevision : 0
   property bool detailsOnly: false
+  property string showDetailsLabel: root.tr("action.showDetails")
+  property string hideDetailsLabel: root.tr("action.hideDetails")
   property bool expanded: false
   property bool autoExpand: false
   property real detailsHeightLimit: Commons.Style.space(160)
@@ -33,7 +37,10 @@ Ui.BorderSurface {
   function reveal() {
     Qt.callLater(function() {
       if (!root.text || !root.visible || root.detailsOnly) return
-      if (root.error) message.forceActiveFocus()
+      if (root.error && root.errorField && root.errorField.visible && root.errorField.enabled) {
+        if (typeof root.errorField.focusInput === "function") root.errorField.focusInput()
+        else root.errorField.forceActiveFocus()
+      } else if (root.error) message.forceActiveFocus()
       Focus.reveal(root, true)
     })
   }
@@ -50,12 +57,12 @@ Ui.BorderSurface {
     Item {
       visible: !root.detailsOnly
       width: parent.width
-      height: Math.max(message.implicitHeight, dismiss.implicitHeight)
+      height: Math.max(message.implicitHeight, dismiss.visible ? dismiss.implicitHeight : 0)
       TextEdit {
         id: message
         objectName: "vpnNoticeText"
         onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { Focus.reveal(message) })
-        width: parent.width - dismiss.width - Commons.Style.space(8)
+        width: parent.width - (dismiss.visible ? dismiss.width + Commons.Style.space(8) : 0)
         height: implicitHeight
         text: root.hasDetails ? root.tr("error.generic") : root.text
         textFormat: TextEdit.PlainText
@@ -73,6 +80,7 @@ Ui.BorderSurface {
       FocusCue { focused: message.activeFocus }
       IconButton {
         id: dismiss
+        visible: root.dismissible
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         icon: "󰅖"
@@ -86,7 +94,7 @@ Ui.BorderSurface {
       visible: root.hasDetails
       width: parent.width
       icon: root.expanded ? "󰅀" : "󰅂"
-      text: root.tr(root.expanded ? "action.hideDetails" : "action.showDetails")
+      text: root.expanded ? root.hideDetailsLabel : root.showDetailsLabel
       onClicked: root.expanded = !root.expanded
     }
     Flickable {

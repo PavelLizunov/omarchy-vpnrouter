@@ -14,10 +14,14 @@ Item {
   id: root
   objectName: "vpnAppsView"
   property var service: null
+  property Flickable viewport: null
   property var appLibrary: null
   property int i18nRevision: service ? service.i18nRevision : 0
   property string searchQuery: ""
-  readonly property bool pending: !!root.service && (!!root.service.activeOperation || root.service.superStrictMode === true)
+  readonly property bool editableMode: !!root.service && root.routingMode === "split" && !root.service.superStrictMode
+  readonly property bool pending: !root.editableMode || !root.service.appsLoaded ||
+    !!root.service.foregroundPending || !!root.service.transportStalled
+  readonly property bool showList: root.editableMode && (root.service.appsLoaded || root.service.confirmingApps)
 
   function tr(key, args) {
     var _ = root.i18nRevision
@@ -25,7 +29,7 @@ Item {
   }
 
   implicitWidth: parent ? parent.width : Commons.Style.space(480)
-  implicitHeight: column.implicitHeight
+  implicitHeight: appEditor.visible ? appEditor.y + appEditor.implicitHeight : column.implicitHeight
   readonly property string routingMode: service ? service.routingMode : "split"
   readonly property string routingAppsMode: service ? service.routingAppsMode : "include"
   readonly property var configuredApps: !service || !service.apps ? [] : (routingAppsMode === "include" ? service.apps.include : service.apps.exclude) || []
@@ -38,18 +42,29 @@ Item {
   readonly property var otherProcesses: root.suggestions.filter(function(app) { return !app.desktopId && !app.hasWindow })
   readonly property bool hasSuggestions: !!(service && service.apps && Array.isArray(service.apps.runningApps))
 
+  // Group membership uses live window metadata. A Repeater only needs the
+  // displayed fields, so an unchanged group keeps its buttons and focus.
+  function rowData(app) {
+    return {name: app.name, displayName: app.displayName, icon: app.icon}
+  }
+
   function appIconSource(name) {
     // Match the dock: the shell index also finds icons added after startup.
     if (root.appLibrary && typeof root.appLibrary.iconSource === "function") return root.appLibrary.iconSource(name)
     return Quickshell.iconPath(name, true) || Quickshell.iconPath("application-x-executable", true)
   }
 
+  function included(name) {
+    var folded = String(name).toUpperCase()
+    return root.configuredApps.some(function(app) { return app.toUpperCase() === folded })
+  }
+
   function addApp(name, onDone) {
     if (!name || !root.service || root.pending) return
     var trimmed = String(name).trim()
-    if (!trimmed) return
+    if (!trimmed || trimmed.length > 256) return
     var list = root.configuredApps.slice()
-    if (list.indexOf(trimmed) === -1) {
+    if (!root.included(trimmed)) {
       list.push(trimmed)
       root.service.setApps(root.routingAppsMode, list, onDone)
     } else if (onDone) onDone()
@@ -69,7 +84,41 @@ Item {
       service: root.service
       i18nRevision: root.i18nRevision
     }
-
+    Text {
+      visible: root.editableMode && !root.showList
+      width: parent.width
+      text: root.tr(root.service && root.service.appsLoadFailed ? "apps.unavailable" : "home.appsLoading")
+      textFormat: Text.PlainText
+      wrapMode: Text.Wrap
+      color: Commons.Color.popups.text
+      font.family: Commons.Style.font.family
+      font.pixelSize: Commons.Style.font.body
+    }
+    Button {
+      objectName: "vpnReloadApps"
+      visible: root.editableMode && !root.showList && !root.service.appsRead
+      enabled: visible && !root.service.transportStalled && !root.service.foregroundPending
+      text: root.tr("apps.reload")
+      onClicked: root.service.getApps()
+    }
+  }
+  Column {
+    id: appEditor
+    objectName: "vpnAppListEditor"
+    visible: root.showList
+    y: column.implicitHeight + column.spacing
+    width: parent.width
+    spacing: column.spacing
+    // When the saved list grows above the viewport, keep the picker anchored
+    // to where the user is now, even if they scrolled while waiting.
+    property real previousHeaderY: -1
+    onPositioningComplete: {
+      var delta = runningHeader.y - previousHeaderY
+      var view = root.viewport
+      if (previousHeaderY >= 0 && delta && visible && view && runningHeader.mapToItem(view, 0, 0).y <= delta)
+        view.contentY = Math.max(0, view.contentY + delta)
+      previousHeaderY = runningHeader.y
+    }
     Text {
       textFormat: Text.PlainText
       width: parent.width
@@ -87,19 +136,32 @@ Item {
         enabled: !root.pending
         Layout.fillWidth: true
         placeholderText: root.tr("apps.customAppPlaceholder")
+        accessibleLabel: root.tr("apps.manualLabel")
         onAccepted: root.addApp(text, function() { customAppInput.clear() })
       }
       Button {
-        text: root.tr("apps.addApp")
+        readonly property string entry: customAppInput.text.trim()
+        readonly property bool duplicate: !!entry && root.included(entry)
+        text: root.tr(duplicate ? "apps.duplicate" : "apps.addApp")
         variant: "primary"
-        enabled: !root.pending && customAppInput.text.trim().length > 0
+        enabled: !root.pending && !!entry && !duplicate && entry.length <= 256
         onClicked: root.addApp(customAppInput.text, function() { customAppInput.clear() })
       }
     }
 
     Text {
       textFormat: Text.PlainText
-      text: root.tr("apps.configuredHeader", [root.configuredApps.length])
+      width: parent.width
+      visible: customAppInput.text.trim().length > 256
+      text: root.tr("apps.longName")
+      wrapMode: Text.Wrap
+      color: Commons.Color.urgent
+      font.family: Commons.Style.font.family
+      font.pixelSize: Commons.Style.font.bodySmall
+    }
+    Text {
+      textFormat: Text.PlainText
+      text: root.tr(root.routingAppsMode === "exclude" ? "apps.excluded" : "apps.included", [root.configuredApps.length])
       color: Commons.Color.popups.text
       font.family: Commons.Style.font.family
       font.pixelSize: Commons.Style.font.title
@@ -171,6 +233,7 @@ Item {
     }
 
     Text {
+      id: runningHeader
       textFormat: Text.PlainText
       text: root.tr("apps.runningHeader")
       color: Commons.Color.popups.text
@@ -181,6 +244,7 @@ Item {
       width: parent.width
       visible: root.hasSuggestions
       placeholderText: root.tr("apps.searchPlaceholder")
+      clearLabel: root.tr("action.clearSearch")
       onTextChanged: root.searchQuery = text
     }
     Text {
@@ -284,10 +348,20 @@ Item {
               font.pixelSize: Commons.Style.font.caption
             }
           }
+          Text {
+            visible: appButton.selected
+            text: root.tr("apps.selected")
+            textFormat: Text.PlainText
+            color: Commons.Color.popups.text
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.bodySmall
+          }
           Button {
             id: appButton
-            readonly property bool selected: root.configuredApps.indexOf(appDelegate.modelData.name) !== -1
-            text: appButton.selected ? root.tr("apps.selected") : root.tr("action.add")
+            readonly property bool selected: root.included(appDelegate.modelData.name)
+            visible: !selected
+            accessibleLabel: root.tr("apps.addNamed", [appDelegate.modelData.name])
+            text: root.tr("action.add")
             enabled: !root.pending && !appButton.selected
             onClicked: root.addApp(appDelegate.modelData.name)
           }
@@ -295,7 +369,7 @@ Item {
       }
     }
     Repeater {
-      model: root.runningApps
+      model: root.runningApps.map(root.rowData)
       delegate: applicationRow
     }
     Button {
@@ -307,7 +381,7 @@ Item {
       onClicked: root.otherProcessesExpanded = !root.otherProcessesExpanded
     }
     Repeater {
-      model: root.otherProcessesExpanded ? root.otherProcesses : []
+      model: root.otherProcessesExpanded ? root.otherProcesses.map(root.rowData) : []
       delegate: applicationRow
     }
 

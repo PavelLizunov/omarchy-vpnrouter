@@ -1,10 +1,12 @@
 singleton Brand 1.0 Brand.qml
+ActionReview 1.0 ActionReview.qml
 AppsView 1.0 AppsView.qml
 Button 1.0 Button.qml
 Choice 1.0 Choice.qml
 CustomConfigView 1.0 CustomConfigView.qml
 DiagnosticsView 1.0 DiagnosticsView.qml
 Editor 1.0 Editor.qml
+EntryName 1.0 EntryName.qml
 FocusCue 1.0 FocusCue.qml
 FreePoolView 1.0 FreePoolView.qml
 Header 1.0 Header.qml

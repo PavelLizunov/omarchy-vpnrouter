@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Window
 import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/Model.js" as Model
@@ -10,42 +9,39 @@ Item {
   objectName: "vpnSettingsView"
 
   property var service: null
+  property Item actionHost: null
+  readonly property real actionHeight: actionBar.height
   property int i18nRevision: service ? service.i18nRevision : 0
   property string saveNotice: ""
   property bool noticeError: false
   property bool pending: false
-  readonly property bool reading: !!(service && service.settingsRead)
-  readonly property bool canEdit: !!(service && service.hasCurrentSettings() && !pending)
-  readonly property var viewport: {
-    var owner = parent
-    while (owner && owner.objectName !== "vpnContentViewport") owner = owner.parent
-    return owner
-  }
-  readonly property real viewportOffset: {
-    if (!root.viewport) return 0
-    var offset = 0, item = root
-    while (item && item !== root.viewport.contentItem) { offset += item.y; item = item.parent }
-    return offset
+  property string sourceKey: ""
+  property string originalDraft: ""
+  readonly property bool dirty: originalDraft !== "" && originalDraft !== draftKey()
+  readonly property bool changedElsewhere: !!(sourceKey && service && service.settingsData &&
+      sourceKey !== settingsKey(service.settingsData))
+  readonly property bool canWrite: canEdit && !changedElsewhere && !service.transportStalled
+
+  function settingsKey(data) {
+    // Unrelated changes also advance the global revision.
+    return JSON.stringify([data.mtu, data.ipv6Enabled, data.superStrictMode, data.strictRoute,
+      data.strictDns, data.bypassRussianTraffic, data.blockAds, data.dnsLeakLockdown,
+      data.dnsMode, data.dnsModeOverride, data.routeExcludeAddress])
   }
 
-  readonly property var focusedControl: root.Window.window ? root.Window.window.activeFocusItem : null
-  onFocusedControlChanged: Qt.callLater(revealFocusedControl)
-  function revealFocusedControl() {
-    var item = root.focusedControl, control = item
-    while (item && item !== column && item !== root) {
-      if (item.activeFocusOnTab) control = item
-      item = item.parent
-    }
-    if (item !== column || !control) return
-    Qt.callLater(function() {
-      if (!control || !control.activeFocus || !root.visible || !root.viewport) return
-      var point = control.mapToItem(root.viewport.contentItem, 0, 0)
-      var bottom = root.viewport.contentY + root.viewport.height - actionBar.height
-      if (point.y < root.viewport.contentY) root.viewport.contentY = Math.max(0, point.y)
-      else if (point.y + control.height > bottom)
-        root.viewport.contentY = Math.min(Math.max(0, root.viewport.contentHeight - root.viewport.height), point.y + control.height + actionBar.height - root.viewport.height)
-    })
+  function draftKey() {
+    return JSON.stringify([mtuInput.text, root.ipv6Val, root.superStrictVal, root.strictRouteVal,
+      root.strictDnsChange, root.bypassRuVal, root.blockAdsVal, root.dnsLeakVal, cidrEdit.text])
   }
+
+  function clearResult() {
+    if (!root.pending && root.saveNotice) root.saveNotice = ""
+  }
+
+  onDirtyChanged: if (dirty) clearResult()
+  Component.onCompleted: resetDraft()
+  readonly property bool reading: !!(service && service.settingsRead)
+  readonly property bool canEdit: !!(service && service.hasCurrentSettings() && !pending)
 
   function tr(key, args) {
     var _ = i18nRevision
@@ -154,19 +150,22 @@ Item {
     root.dnsModeVal = root.savedDnsMode()
     root.cidrsVal = Model.formatCidrList(data.routeExcludeAddress)
     cidrEdit.text = root.cidrsVal
+    root.sourceKey = root.settingsKey(data)
+    root.originalDraft = root.draftKey()
   }
 
   Connections {
     target: root.service
     function onSettingsDataChanged() {
+      if (!root.service || !root.service.settingsData || root.pending || root.dirty) return
       root.resetDraft()
-      if (!root.pending) { root.saveNotice = ""; root.noticeError = false }
+      root.saveNotice = ""
+      root.noticeError = false
     }
   }
 
   function submit() {
-    if (!root.canEdit) return
-    feedback.reveal()
+    if (!root.canEdit || root.changedElsewhere || root.service.transportStalled) return
     var mtu = Number(mtuInput.text)
     if (!/^\d+$/.test(mtuInput.text) || mtu < 576 || mtu > 9000) {
       root.noticeError = true; root.saveNotice = "settings.invalidMtu"; return
@@ -174,6 +173,7 @@ Item {
     root.mtuVal = mtu
     root.pending = true; root.noticeError = false; root.saveNotice = "operation.pending"
     root.service.setSettings(root.buildSettingsPayload(), function() {
+      root.resetDraft()
       root.pending = false; root.saveNotice = "settings.saved"
     }, function(err) {
       root.pending = false; root.noticeError = true
@@ -183,7 +183,7 @@ Item {
   }
 
   implicitWidth: parent ? parent.width : Commons.Style.space(480)
-  implicitHeight: column.implicitHeight + actionBar.height + Commons.Style.space(12)
+  implicitHeight: column.implicitHeight + (root.actionHost ? 0 : actionBar.height + Commons.Style.space(12))
 
   Column {
     id: column
@@ -193,9 +193,10 @@ Item {
     Notice {
       id: feedback
       width: parent.width
-      text: root.saveNotice ? root.tr(root.saveNotice) : ""
+      text: root.changedElsewhere ? root.tr("settings.draftChanged") : root.saveNotice && root.saveNotice !== "settings.invalidMtu" ? root.tr(root.saveNotice) : ""
       error: root.noticeError
       dismissLabel: root.tr("action.dismiss")
+      dismissible: !root.pending && !root.changedElsewhere
       onDismissed: root.saveNotice = ""
     }
 
@@ -213,7 +214,7 @@ Item {
 
     // Network & Engine Settings Card
     Ui.BorderSurface {
-      visible: root.canEdit || root.pending
+      visible: root.canEdit || root.pending || root.dirty
       width: parent.width
       height: settingsGrid.implicitHeight + Commons.Style.space(24)
       radius: Commons.Style.cornerRadius
@@ -227,21 +228,13 @@ Item {
         anchors.margins: Commons.Style.space(12)
         spacing: Commons.Style.space(10)
 
-        Text {
-          textFormat: Text.PlainText
-          text: root.tr("settings.title")
-          color: Commons.Color.popups.text
-          font.family: Commons.Style.font.family
-          font.pixelSize: Commons.Style.font.title
-        }
-
         // MTU field
         Row {
           spacing: Commons.Style.space(12)
 
           Text {
             textFormat: Text.PlainText
-            width: Commons.Style.space(160)
+            width: Math.max(0, settingsGrid.width - mtuInput.width - parent.spacing)
             wrapMode: Text.WordWrap
             text: root.tr("settings.mtu")
             color: Commons.Color.popups.text
@@ -254,9 +247,22 @@ Item {
             id: mtuInput
             width: Commons.Style.space(100)
             text: String(root.mtuVal)
+            accessibleLabel: root.tr("settings.mtu")
             placeholderText: "1420"
+            onTextChanged: root.clearResult()
             onAccepted: root.submit()
           }
+        }
+
+        Notice {
+          id: mtuError
+          width: parent.width
+          text: root.saveNotice === "settings.invalidMtu" && !root.changedElsewhere ? root.tr("settings.invalidMtu") : ""
+          error: true
+          errorField: mtuInput
+          dismissLabel: root.tr("action.dismiss")
+          dismissible: !root.pending && !root.changedElsewhere
+          onDismissed: root.saveNotice = ""
         }
 
         // Toggles
@@ -304,8 +310,9 @@ Item {
 
         Toggle {
           width: parent.width
+          visible: root.hasDnsLockdownCap
           label: root.tr("settings.dnsLeak")
-          description: root.tr("settings.dnsLeakDesc") + (!root.hasDnsLockdownCap ? "\n" + root.tr("settings.dnsLeakUnsupported") : "")
+          description: root.tr("settings.dnsLeakDesc")
           enabled: root.hasDnsLockdownCap && !root.superStrictVal
           checked: root.hasDnsLockdownCap && root.dnsLeakVal
           onToggled: function(val) {
@@ -315,12 +322,15 @@ Item {
           }
         }
 
-        Toggle {
+        Text {
+          objectName: "vpnUnsupportedSettings"
           width: parent.width
-          label: root.tr("settings.killSwitch")
-          description: root.tr("settings.killSwitchUnsupported")
-          enabled: false
-          checked: false
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: root.tr(root.hasDnsLockdownCap ? "settings.killSwitchUnsupported" : "settings.unsupported")
+          color: Commons.Color.popups.text
+          font.family: Commons.Style.font.family
+          font.pixelSize: Commons.Style.font.bodySmall
         }
 
         // DNS mode is read from the profile. Current Core rejects writing it here.
@@ -421,11 +431,11 @@ Item {
   Ui.BorderSurface {
     id: actionBar
     objectName: "vpnSettingsActions"
-    z: 2
+    parent: root.actionHost || root
+    visible: root.visible
     width: parent.width
-    height: actions.implicitHeight + Commons.Style.space(32)
-    y: root.viewport ? Math.max(0, root.viewport.contentY + root.viewport.height - root.viewportOffset - height)
-      : column.implicitHeight + Commons.Style.space(12)
+    height: actions.implicitHeight + Commons.Style.space(16)
+    y: root.actionHost ? 0 : column.implicitHeight + Commons.Style.space(12)
     color: Commons.Color.popups.background
     radius: Commons.Style.cornerRadius
     borderSpec: Commons.Border.controlSpec("normal", Commons.Color.popups.text, Commons.Color.accent)
@@ -438,13 +448,13 @@ Item {
         objectName: "vpnSettingsSave"
         text: root.tr("settings.save")
         variant: "primary"
-        enabled: root.canEdit
+        enabled: root.canWrite
         busy: root.pending
         onClicked: root.submit()
       }
       Button {
         objectName: "vpnSettingsRevert"
-        text: root.tr(root.canEdit || root.pending ? "settings.revert" : "action.refresh")
+        text: root.tr(root.changedElsewhere && root.canEdit ? "settings.discardDraft" : root.canEdit || root.pending ? "settings.revert" : "action.refresh")
         enabled: !!root.service && !root.pending && !root.reading && !root.service.settingsSaving
         onClicked: {
           if (!root.canEdit) {
@@ -453,6 +463,7 @@ Item {
             return
           }
           root.resetDraft(); root.saveNotice = "settings.reverted"; root.noticeError = false
+          feedback.reveal()
         }
       }
     }

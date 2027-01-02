@@ -19,7 +19,7 @@ Column {
     var _ = i18nRevision
     if (Model.strictStatusKey(root.service)) return root.tr("settings.superStrictHint")
     if (root.value === "full") return root.tr("home.allTraffic")
-    if (!root.service || !root.service.appsLoaded) return root.tr("home.appsLoading")
+    if (!root.service || !root.service.appsLoaded) return root.tr(root.service && root.service.appsLoadFailed ? "apps.unavailable" : "home.appsLoading")
     if (!root.names.length) return root.tr(root.exclude ? "home.appsEmptyExclude" : "home.appsEmpty")
     var apps = Model.runningApplications(root.service.apps)
     var labels = root.names.slice(0, 2).map(function(name) {
@@ -49,7 +49,7 @@ Column {
     value: root.value
     options: [{value:"split",label:root.tr("home.apps"),icon:"󰀻"},
               {value:"full",label:root.tr("home.full"),icon:"󰖟"}]
-    enabled: !!root.service && root.service.activeOperation !== "routing.set"
+    enabled: !!root.service && !root.service.transportStalled && root.service.activeOperation !== "routing.set"
     onChanged: function(value) { if(root.service) root.service.setRouting(value, root.service.routingAppsMode) }
   }
 
@@ -57,11 +57,12 @@ Column {
     objectName: "vpnRoutingSummary"
     width: parent.width
     textFormat: Text.PlainText
-    text: root.summaryText()
+    text: root.service && root.service.lastErrorMethod === "routing.set" && root.service.lastError
+      ? root.tr("home.routeFailed") : root.summaryText()
     // The full selected list remains available in Applications.
     maximumLineCount: Model.strictStatusKey(root.service) ? 8 : 2
     elide: Text.ElideRight
-    wrapMode: Text.WordWrap
+    wrapMode: Text.Wrap
     color: Commons.Color.popups.text
     font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.bodySmall
     lineHeight: 1.4

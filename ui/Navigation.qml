@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Layouts
 import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/I18n.js" as I18n
@@ -10,6 +11,7 @@ Ui.BorderSurface {
   property var service: null
   property int i18nRevision: service ? service.i18nRevision : 0
   property string currentTab: "servers"
+  property real rowHeight: Commons.Style.space(36)
   signal tabSelected(string tabId)
   function tr(key, args) {
     var _ = i18nRevision
@@ -38,8 +40,9 @@ Ui.BorderSurface {
   radius: Commons.Style.cornerRadius
   color: "transparent"
   borderSpec: Commons.Border.controlSpec("normal", Commons.Color.popups.text, Commons.Color.accent)
-  Grid {
+  GridLayout {
     id: rows
+    rowSpacing: 0
     columns: 2
     columnSpacing: Commons.Style.space(4)
     width: parent.width - Commons.Style.space(8)
@@ -52,13 +55,17 @@ Ui.BorderSurface {
         required property var modelData
         required property int index
         objectName: "vpnTab-" + modelData.id
-        width: (rows.width - rows.columnSpacing) / rows.columns
-        height: Commons.Style.space(36)
+        Layout.columnSpan: index === root.tabs.length - 1 && index % 2 === 0 ? 2 : 1
+        Layout.fillWidth: true
+        Layout.preferredWidth: Layout.columnSpan
+        Layout.preferredHeight: root.rowHeight
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus) Qt.callLater(function() { entry.reveal() })
         function reveal() { Focus.reveal(entry) }
         Accessible.role: Accessible.Button
         Accessible.name: root.tr("nav." + modelData.id)
+        Accessible.description: root.tr("nav.hint." + modelData.id)
+        Accessible.onPressAction: root.tabSelected(modelData.id)
         Keys.onReturnPressed: root.tabSelected(modelData.id)
         Keys.onEnterPressed: root.tabSelected(modelData.id)
         Keys.onSpacePressed: root.tabSelected(modelData.id)
@@ -77,30 +84,16 @@ Ui.BorderSurface {
           font.family: Commons.Style.font.family
           font.pixelSize: Commons.Style.font.heading
         }
-        Column {
-          x: Commons.Style.space(42); anchors.verticalCenter: parent.verticalCenter
-          width: parent.width - Commons.Style.space(72)
-          spacing: Commons.Style.space(2)
-          Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: root.tr("nav." + entry.modelData.id)
-            color: Commons.Color.popups.text
-            font.family: Commons.Style.font.family
-            font.pixelSize: Commons.Style.font.body
-            font.weight: Font.DemiBold
-            elide: Text.ElideRight
-          }
-          Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            visible: false
-            text: root.tr("nav.hint." + entry.modelData.id)
-            color: Commons.Color.popups.text
-            font.family: Commons.Style.font.family
-            font.pixelSize: Commons.Style.font.caption
-            elide: Text.ElideRight
-          }
+        Text {
+          x: Commons.Style.space(36); anchors.verticalCenter: parent.verticalCenter
+          width: parent.width - x - Commons.Style.space(22)
+          textFormat: Text.PlainText
+          text: root.tr("nav." + entry.modelData.id)
+          color: Commons.Color.popups.text
+          font.family: Commons.Style.font.family
+          font.pixelSize: Commons.Style.font.body
+          font.weight: Font.DemiBold
+          elide: Text.ElideRight
         }
         Text {
           anchors.right: parent.right; anchors.rightMargin: Commons.Style.space(12)
@@ -109,8 +102,8 @@ Ui.BorderSurface {
           font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.display
         }
         Rectangle {
-          visible: entry.index < root.tabs.length - 2
-          x: Commons.Style.space(42); y: parent.height-1
+          visible: entry.index < Math.floor((root.tabs.length - 1) / 2) * 2
+          x: Commons.Style.space(36); y: parent.height-1
           width: parent.width-x-Commons.Style.space(12); height: 1
           color: Commons.Style.normalBorderColor
         }

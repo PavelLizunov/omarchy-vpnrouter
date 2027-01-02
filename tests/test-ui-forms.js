@@ -24,10 +24,13 @@ const base = () => ({pending: false, tr: key => key});
   const root = load('ui/SubscriptionsView.qml', {...base(), showAddForm: true, service: {
     addSubscription(n, u, ok, error) {sends++; done = ok; fail = error; assert.equal(url.text, u);}
   }}, {subNameInput: name, subUrlInput: url, addToggle: input('')});
-  root.submit(); assert.equal(root.errorKey, 'form.required'); assert.equal(sends, 0);
+  root.submit(); assert.equal(root.errorKey, 'subscriptions.missingUrl'); assert.equal(sends, 0);
   name.text = 'Fixture';
-  for (const invalid of ['invalid', 'file:///tmp/sub', 'https://', 'https://bad host', 'https://example.invalid/' + 'x'.repeat(2048)]) {
-    url.text = invalid; root.submit(); assert.equal(root.errorKey, 'subscriptions.invalidUrl');
+  for (const [invalid, reason] of [['invalid', 'urlScheme'], ['file:///tmp/sub', 'urlScheme'],
+    ['https://', 'invalidUrl'], ['https://?token', 'invalidUrl'], ['http://:443/path', 'invalidUrl'],
+    ['https://bad host', 'urlSpace'], ['https://example.invalid/' + 'x'.repeat(2048), 'urlLong']]) {
+    url.text = invalid; root.submit(); assert.equal(root.errorKey, 'subscriptions.' + reason);
+    assert.equal(url.text, invalid);
   }
   assert.equal(sends, 0);
   url.text = 'https://example.invalid/sub'; name.text = 'x'.repeat(257); root.submit(); assert.equal(root.errorKey, 'form.nameTooLong');
@@ -49,13 +52,18 @@ const base = () => ({pending: false, tr: key => key});
 }
 {
   const name = input('Fixture'), area = input(''); let done, fail, sends = 0;
-  const root = load('ui/CustomConfigView.qml', {...base(), showImportForm: true, service: {
+  const root = load('ui/CustomConfigView.qml', {...base(), current: true, showImportForm: true, service: {customConfigs: [],
     importCustom(n, text, ok, error) {sends++; done = ok; fail = error;}
   }}, {customNameInput: name, customTextArea: area, importToggle: input('')});
   for (const invalid of ['{', 'null', '[]', '"value"', '1']) {
     area.text = invalid; root.submit(); assert.equal(root.noticeKey, 'custom.invalidJson');
   }
   assert.equal(sends, 0);
+  area.text = '{}'; name.text = 'a/b'; root.submit(); assert.equal(root.noticeKey, 'custom.invalidName');
+  name.text = 'x'.repeat(129); root.submit(); assert.equal(root.noticeKey, 'custom.invalidName');
+  name.text = 'a_b'; root.service.customConfigs = [{name:'a/b',id:'legacy'}];
+  root.submit(); assert.equal(root.noticeKey,'custom.nameConflict'); assert.equal(sends,0);
+  name.text = 'Fixture';
   area.text = '{"outbounds":[]}'; root.submit(); fail({code: 'invalid_argument'});
   assert.equal(root.noticeKey, 'custom.invalidConfig'); assert.equal(root.showImportForm, true); assert.equal(area.text, '{"outbounds":[]}');
   root.submit(); done(); assert.equal(root.showImportForm, false); assert.equal(area.text, ''); assert.equal(name.text, '');
@@ -74,6 +82,30 @@ const base = () => ({pending: false, tr: key => key});
   assert.equal('dnsLeakLockdown' in values, false);
   fail({code: 'invalid_argument'}); assert.equal(root.saveNotice, 'settings.invalid'); assert.equal(cidr.text, 'bad subnet\n2001:db8::/32');
   root.submit(); done(); assert.equal(root.saveNotice, 'settings.saved');
+}
+{
+  const area = input(''); let reject;
+  const root = load('ui/RulesView.qml', {...base(), canWrite: true, service: {
+    setRules(text, priority, ok, error) { assert.equal(text, area.text); reject = error; }
+  }}, {rulesTextEdit: area});
+  for (const [value, key, line] of [
+    ['# note\r\n\r\n! proxy domain a.invalid # note\r\nproxy domain # missing', 'rules.fields', 4],
+    ['! direct domain a.invalid\nunknown domain b.invalid', 'rules.action', 2],
+    ['proxy port 99999', 'rules.invalid'],
+    ['direct process_name a value with spaces', 'rules.invalid'],
+    ['#' + 'x'.repeat(262144), 'rules.long']
+  ]) {
+    area.text = value;
+    root.save();
+    assert.equal(root.statusNotice, 'operation.pending');
+    reject({code: 'invalid_argument'});
+    assert.equal(root.statusNotice, key);
+    assert.deepEqual([...root.noticeArgs], line ? [line] : []);
+    assert.equal(area.text, value);
+  }
+  root.save(); area.text = 'changed'; reject({code:'invalid_argument'});
+  assert.equal(root.statusNotice, 'form.failed', 'Cannot attach a stale line to a different draft');
+  root.save(); reject({code:'conflict'}); assert.equal(root.statusNotice, 'error.conflict');
 }
 {
   const area = input('UNSAVED DRAFT'); let done, fail;
@@ -109,6 +141,10 @@ console.log('PASS: optional subscription names strip URL userinfo and preserve I
   assert.equal(manual.text,'ExactCaseApp');
   submit();assert.equal(sends,2);assert.equal(typeof done,'function');done();assert.equal(manual.text,'');
   root.configuredApps=['ExactCaseApp'];manual.text='ExactCaseApp';submit();
+  manual.text='exactcaseapp';submit();
+  manual.text='x'.repeat(257);submit();
+  assert.equal(manual.text.length,257,'Overlong entries stay editable');
+  manual.text='ExactCaseApp';submit();
   assert.equal(sends,2,'An already configured name does not resend');assert.equal(manual.text,'');
 }
 console.log('PASS: actual manual-app input handler retains the exact draft until acknowledgement and supports retry');

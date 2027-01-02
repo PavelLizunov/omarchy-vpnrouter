@@ -55,7 +55,7 @@ Rectangle {
         width: chipRow.implicitWidth + Commons.Style.space(16)
         height: Commons.Style.space(20)
         radius: height / 2
-        color: root.service && root.service.isConnected ? Commons.Style.selectedAccentFill : Commons.Style.normalFill
+        color: root.service && !root.service.transportStalled && root.service.isConnected ? Commons.Style.selectedAccentFill : Commons.Style.normalFill
         Row {
           id: chipRow
           anchors.centerIn: parent
@@ -63,7 +63,7 @@ Rectangle {
           Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: Commons.Style.space(5); height: width; radius: width / 2
-            color: root.service && root.service.isConnected ? Commons.Color.accent : Commons.Color.popups.text
+            color: root.service && !root.service.transportStalled && root.service.isConnected ? Commons.Color.accent : Commons.Color.popups.text
           }
           Text {
             textFormat: Text.PlainText

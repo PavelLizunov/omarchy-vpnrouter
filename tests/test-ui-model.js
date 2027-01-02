@@ -180,3 +180,12 @@ console.log("ALL MODEL TESTS PASSED!\n");
   assert.deepStrictEqual(Model.normalizeSnapshot({state:'connected',telemetry:value}).telemetry,value);
   console.log('PASS: reattach telemetry normalization, elapsed clock, zero and unknown counters');
 }
+
+// Structural hints never echo the JSON or reinterpret protocol credentials.
+assert.equal(Model.jsonIssueLine('{\n "a": [\n }'), 3);
+assert.equal(Model.jsonIssueLine('{\n "x": "abc\n" }'), 2);
+assert.equal(Model.jsonIssueLine('{"a":"[}","b":[] }'), 0);
+assert.equal(Model.jsonIssueLine('{\n  "x": [\n  1'), 2);
+assert.equal(Model.missingLinkLine('vless://example.invalid\n\nbad row'), 3);
+assert.equal(Model.missingLinkLine('# comment\nss://example.invalid'), 0);
+assert.equal(Model.missingLinkLine('[Interface]\n[Peer]'), 0);

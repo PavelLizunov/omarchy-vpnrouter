@@ -36,6 +36,8 @@ Ui.Panel {
   property string currentTab: "servers"
   property bool _deferredPanelData: false
 
+  onCurrentTabChanged: if (actionReview && actionReview.visible) actionReview.close()
+
   onOpenedChanged: {
     if (opened) {
       if (service) service.checkBundledBackend()
@@ -69,13 +71,17 @@ Ui.Panel {
     }
     root._deferredPanelData = false
     root.service.listSubscriptions(0, 100)
-    root.service.getApps()
+    if (root.mode !== "advanced" || root.currentTab !== "apps") root.service.getApps()
     if (root.mode === "advanced") root.refreshTab(root.currentTab)
     else root.service.listServers(0, 100)
   }
 
   Connections {
     target: root.service
+    function onRevisionChanged() {
+      if (!root.opened || !root.service.snapshotLoaded) return
+      Qt.callLater(root.reloadVisibleApps)
+    }
     function onBackendReady() { if (root.opened) root.refreshPanelData() }
     function onBusyChanged() {
       if (root.opened && root._deferredPanelData && root.service && !root.service.busy && !root.service.selectingServer)
@@ -85,6 +91,15 @@ Ui.Panel {
       if (root.opened && root._deferredPanelData && root.service && !root.service.busy && !root.service.selectingServer)
         root.refreshPanelData()
     }
+  }
+
+  function reloadVisibleApps() {
+    // apps.set performs its own readback even when a state event announcing
+    // the new revision arrives before the write acknowledgement.
+    if (!root.opened || !root.service || !root.service.snapshotLoaded || root.service.busy ||
+        root.service.transportStalled || root.service.appsLoaded || root.service.appsRead || root.service.confirmingApps ||
+        (root.mode === "advanced" && root.currentTab !== "apps")) return
+    root.service.getApps()
   }
 
   function switchPanel(direction) {
@@ -143,6 +158,7 @@ Ui.Panel {
     if (nextMode === "advanced") {
       refreshTab(currentTab)
     } else if (root.service) {
+      root.reloadVisibleApps()
       root.service.listServers(0, 100)
     }
   }
@@ -196,6 +212,13 @@ Ui.Panel {
       anchors.fill: parent
       focus: true
       Keys.onEscapePressed: root.close()
+      VpnUi.ActionReview {
+        id: actionReview
+        parent: keyCatcher
+        service: root.service
+        available: root.opened && root.mode === "advanced"
+        fallback: backButton
+      }
       Rectangle { anchors.fill: parent; color: Commons.Color.popups.background; radius: Commons.Style.cornerRadius }
       VpnUi.Header {
         id: header
@@ -241,7 +264,7 @@ Ui.Panel {
         id: flickableContent
         objectName: "vpnContentViewport"
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.top: sectionHeader.bottom; anchors.bottom: parent.bottom
+        anchors.top: sectionHeader.bottom; anchors.bottom: settingsActions.top
         contentWidth: width
         contentHeight: root.mode === "simple" || root.currentTab === "servers" ? height : mainColumn.implicitHeight + Commons.Style.space(32)
         interactive: root.mode !== "simple" && root.currentTab !== "servers"
@@ -259,7 +282,8 @@ Ui.Panel {
             visible: root.mode === "simple"
             width: parent.width
             height: flickableContent.height - Commons.Style.space(32)
-            spacing: Commons.Style.space(8)
+            readonly property bool roomy: flickableContent.height >= Commons.Style.space(655)
+            spacing: Commons.Style.space(roomy ? 14 : 8)
             VpnUi.HeroCard {
               id: hero
               // Reserve the menu's last row when routing labels wrap and the
@@ -268,7 +292,10 @@ Ui.Panel {
               width: parent.width
               service: root.service
               i18nRevision: root.i18nRevision
+              onAddServerRequested: root.navigate("servers", "import")
+              onAddSubscriptionRequested: root.openSubscriptionForm()
               onConnectRequested: if (root.service) root.service.connect()
+              onManageSubscriptionsRequested: root.openSection("subscriptions")
               onAutoConnectRequested: if (root.service) root.service.autoConnect()
               onDisconnectRequested: if (root.service) root.service.disconnect()
               onCancelRequested: if (root.service) root.service.cancel()
@@ -280,6 +307,7 @@ Ui.Panel {
             }
             Ui.BorderSurface {
               width: parent.width
+              visible: !hero.needsSetup && !hero.stalled || !hero.compact
               implicitHeight: connectionColumn.implicitHeight
               color: Commons.Color.popups.background
               radius: Commons.Style.cornerRadius
@@ -288,6 +316,7 @@ Ui.Panel {
                 id: connectionColumn
                 width: parent.width
                 Item {
+                  visible: !hero.needsSetup && !hero.stalled
                   width: parent.width; height: Commons.Style.space(64)
                   Rectangle {
                     x: Commons.Style.space(16); anchors.verticalCenter: parent.verticalCenter
@@ -300,25 +329,24 @@ Ui.Panel {
                     width: Math.max(0, changeServer.x-x-Commons.Style.space(8))
                     spacing: Commons.Style.space(3)
                     Text {
+                      id: homeServerName
                       objectName: "vpnHomeServerName"
                       width: parent.width
                       textFormat: Text.PlainText
                       text: {
-                        if (hero.needsSetup) return root.tr("simple.noActiveServer")
-                        var active = root.service ? root.service.activeServer : ""
+                        var active = root.service && root.service.activeServer ? Model.displayLabel(root.service.activeServer, "servers.unnamed", ({ t: root.tr })) : ""
                         if (root.service && root.service.configMode === "custom") return active || root.tr("simple.noActiveServer")
                         if (hero.connected && active) return active
-                        return root.selectedServer ? root.selectedServer.name : active || root.tr("simple.noActiveServer")
+                        return root.selectedServer ? Model.displayLabel(root.selectedServer.name, "servers.unnamed", ({ t: root.tr })) : active || root.tr("simple.noActiveServer")
                       }
                       color: Commons.Color.popups.text
                       font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; font.weight: Font.DemiBold
-                      elide: Text.ElideRight
+                      elide: Text.ElideMiddle
                     }
                     Text {
                       width: parent.width
                       textFormat: Text.PlainText
                       text: root.tr(root.service && root.service.configMode === "custom" ? "home.custom" : root.selectedServer && root.selectedServer.source === "subscription" ? "home.subscription" : "home.serverLink")
-                      visible: !hero.needsSetup
                       color: Commons.Color.popups.text
                       font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.bodySmall
                       elide: Text.ElideRight
@@ -329,15 +357,19 @@ Ui.Panel {
                     objectName: "vpnChangeServer"
                     anchors.right: parent.right; anchors.rightMargin: Commons.Style.space(14)
                     anchors.verticalCenter: parent.verticalCenter
-                    text: hero.needsSetup ? root.tr("firstRun.addSubscription") : root.tr("home.change")
-
+                    text: root.tr("home.change")
+                    tooltipText: homeServerName.truncated ? homeServerName.text : ""
+                    accessibleLabel: text + " · " + homeServerName.text
                     fontSize: Commons.Style.font.bodySmall
                     implicitWidth: Math.max(Commons.Style.space(80), contentWidthHint.implicitWidth+Commons.Style.space(24))
-                    onClicked: { if (hero.needsSetup) root.openSubscriptionForm(); else root.openSection(root.service && root.service.configMode === "custom" ? "custom" : "servers") }
+                    onClicked: root.openSection(root.service && root.service.configMode === "custom" ? "custom" : "servers")
                     Text { id: contentWidthHint; visible: false; text: changeServer.text; font.family: Commons.Style.font.family; font.pixelSize: changeServer.fontSize }
                   }
                 }
-                Rectangle { width: parent.width; height: 1; color: Commons.Style.normalBorderColor }
+                Rectangle {
+                  visible: !hero.needsSetup && !hero.stalled && !hero.compact
+                  width: parent.width; height: 1; color: Commons.Style.normalBorderColor
+                }
                 Item {
                   width: parent.width
                   visible: !hero.compact
@@ -378,16 +410,15 @@ Ui.Panel {
                 VpnUi.Notice {
                   objectName: "vpnTransportNotice"
                   width: mainColumn.width
-                  // The connection hero keeps the last reported VPN state; transport
-                  // failure is separate feedback and must remain visible on Home.
-                  text: root.service && root.service.transportStalled && (root.service.isConnected || root.service.isConnecting || root.service.isDisconnecting) ? root.service.lastErrorText : ""
-                  error: true
-                  dismissLabel: root.tr("action.dismiss")
-                  onDismissed: if (root.service) root.service.clearLastError()
+                  text: hero.stalled ? root.tr("home.recoverySteps") : ""
+                  detailsOnly: true
+                  showDetailsLabel: root.tr("home.showRecovery")
+                  hideDetailsLabel: root.tr("home.hideRecovery")
                 }
                 VpnUi.Navigation {
                   id: homeNavigation
                   objectName: "vpnHomeNavigation"
+                  rowHeight: Commons.Style.space(homeColumn.roomy && hero.compact ? 48 : 36)
                   width: parent.width
                   service: root.service
                   i18nRevision: root.i18nRevision
@@ -422,6 +453,7 @@ Ui.Panel {
               width: parent.width
               onLoaded: visited = true
               sourceComponent: VpnUi.ServersView {
+                review: actionReview
                 availableHeight: flickableContent.height - Commons.Style.space(32)
                 showLatency: root.showLatency
                 onAddSubscriptionRequested: root.openSubscriptionForm()
@@ -438,6 +470,7 @@ Ui.Panel {
               width: parent.width
               onLoaded: visited = true
               sourceComponent: VpnUi.SubscriptionsView {
+                review: actionReview
                 service: root.service
                 i18nRevision: root.i18nRevision
               }
@@ -451,6 +484,7 @@ Ui.Panel {
               width: parent.width
               onLoaded: visited = true
               sourceComponent: VpnUi.FreePoolView {
+                review: actionReview
                 showLatency: root.showLatency
                 service: root.service
                 i18nRevision: root.i18nRevision
@@ -465,6 +499,7 @@ Ui.Panel {
               width: parent.width
               onLoaded: visited = true
               sourceComponent: VpnUi.AppsView {
+                viewport: flickableContent
                 appLibrary: root.hostWidget && root.hostWidget.effectiveShell ? root.hostWidget.effectiveShell.appLibrary : null
                 service: root.service
                 i18nRevision: root.i18nRevision
@@ -505,6 +540,7 @@ Ui.Panel {
               width: parent.width
               onLoaded: visited = true
               sourceComponent: VpnUi.CustomConfigView {
+                review: actionReview
                 service: root.service
                 i18nRevision: root.i18nRevision
               }
@@ -518,6 +554,7 @@ Ui.Panel {
               width: parent.width
               onLoaded: visited = true
               sourceComponent: VpnUi.SettingsView {
+                actionHost: settingsActions
                 service: root.service
                 i18nRevision: root.i18nRevision
               }
@@ -531,12 +568,24 @@ Ui.Panel {
               width: parent.width
               onLoaded: visited = true
               sourceComponent: VpnUi.DiagnosticsView {
+                onAddServerRequested: root.navigate("servers", "import")
+                onAddSubscriptionRequested: root.openSubscriptionForm()
                 service: root.service
                 i18nRevision: root.i18nRevision
               }
             }
           }
         }
+      }
+      // The scrolling page ends above the controls, including when a translation wraps.
+      Item {
+        id: settingsActions
+        objectName: "vpnSettingsDock"
+        visible: settingsLoader.visible && settingsLoader.status === Loader.Ready
+        height: visible && settingsLoader.item ? settingsLoader.item.actionHeight + Commons.Style.space(12) : 0
+        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+        anchors.leftMargin: Commons.Style.space(16)
+        anchors.rightMargin: Commons.Style.space(16)
       }
     }
   }

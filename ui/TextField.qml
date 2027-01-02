@@ -7,7 +7,9 @@ FocusScope {
   id: root
   property alias text: input.text
   property string placeholderText: ""
+  property string accessibleLabel: placeholderText
   property bool isPassword: false
+  property string clearLabel: ""
   property string passwordToggleLabel: ""
   property string passwordHideLabel: passwordToggleLabel
   property bool showPassword: false
@@ -27,8 +29,8 @@ FocusScope {
     placeholderText: root.placeholderText
     echoMode: root.echoMode
     foreground: Commons.Color.popups.text
-    rightPadding: (eye.visible ? eye.width : 0) + horizontalPadding + Commons.Border.right(_borderSpec)
-    Accessible.name: root.placeholderText
+    rightPadding: (eye.visible ? eye.width : reset.visible ? reset.width : 0) + horizontalPadding + Commons.Border.right(_borderSpec)
+    Accessible.name: root.accessibleLabel
     onAccepted: root.accepted()
   }
   IconButton {
@@ -42,5 +44,15 @@ FocusScope {
     Accessible.checked: root.showPassword
     onClicked: root.showPassword = !root.showPassword
   }
-  FocusCue { focused: root.activeFocus && !eye.activeFocus }
+  IconButton {
+    id: reset
+    objectName: "vpnClearSearch"
+    visible: !!root.clearLabel && !root.isPassword && !!root.text
+    anchors.right: parent.right
+    anchors.verticalCenter: parent.verticalCenter
+    icon: "󰅖"
+    tooltipText: root.clearLabel
+    onClicked: { root.clear(); root.focusInput() }
+  }
+  FocusCue { focused: root.activeFocus && !eye.activeFocus && !reset.activeFocus }
 }

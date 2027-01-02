@@ -9,6 +9,10 @@ Item {
   objectName: "vpnDiagnosticsView"
 
   property var service: null
+  signal addServerRequested()
+  signal addSubscriptionRequested()
+  readonly property bool needsSetup: !root.loading && !root.loadFailed && root.items.some(Model.diagnosticIsUnconfigured)
+  readonly property var results: root.needsSetup ? root.items.filter(function(item) { return !Model.diagnosticIsUnconfigured(item) }) : root.items
   readonly property bool loading: !!service && ["diagnostics.check"].indexOf(service.activeOperation) !== -1
   readonly property bool loadFailed: !!service && !!service.lastError && ["diagnostics.check"].indexOf(service.lastErrorMethod) !== -1
   property string noticeKey: ""
@@ -21,7 +25,7 @@ Item {
   }
 
   function exportBundle() {
-    if (!root.service || root.service.activeOperation === "diagnostics.export") return
+    if (!root.service || root.service.transportStalled || root.noticeKey === "operation.pending" || root.service.activeOperation === "diagnostics.export") return
     root.noticeError = false; root.noticeKey = "operation.pending"
     root.service.exportDiagnostics(function(path) {
       root.noticeKey = path ? "" : "diagnostics.exportFailed"
@@ -57,7 +61,8 @@ Item {
         text: root.tr("diagnostics.exportBtn")
         variant: "normal"
         onClicked: root.exportBundle()
-        enabled: !root.service || root.service.activeOperation !== "diagnostics.export"
+        enabled: !!root.service && !root.service.transportStalled && root.noticeKey !== "operation.pending"
+        busy: root.noticeKey === "operation.pending"
       }
     }
 
@@ -66,9 +71,50 @@ Item {
       text: root.noticeKey ? root.tr(root.noticeKey) : root.service && root.service.diagnosticsExportPath ? root.tr("diagnostics.exportedPath", [root.service.diagnosticsExportPath]) : ""
       error: root.noticeError
       dismissLabel: root.tr("action.dismiss")
+      dismissible: root.noticeKey !== "operation.pending"
       onDismissed: { root.noticeKey = ""; if (root.service) root.service.diagnosticsExportPath = "" }
     }
 
+    Button {
+      objectName: "vpnCopyPath"
+      visible: !!root.service && !!root.service.diagnosticsExportPath && !root.noticeKey
+      text: root.tr("diagnostics.copyPath")
+      onClicked: {
+        pathText.selectAll()
+        pathText.copy()
+        pathText.deselect()
+      }
+      TextEdit {
+        id: pathText
+        visible: false
+        readOnly: true
+        textFormat: TextEdit.PlainText
+        text: root.service ? root.service.diagnosticsExportPath : ""
+      }
+    }
+
+    Column {
+      objectName: "vpnDiagnosticsSetup"
+      visible: root.needsSetup
+      width: parent.width
+      spacing: Commons.Style.space(8)
+      EntryName {
+        width: parent.width
+        text: root.tr("diagnostics.needsSetup")
+      }
+      Flow {
+        width: parent.width
+        spacing: Commons.Style.space(8)
+        Button {
+          text: root.tr("firstRun.addServer")
+          onClicked: root.addServerRequested()
+        }
+        Button {
+          text: root.tr("firstRun.addSubscription")
+          onClicked: root.addSubscriptionRequested()
+        }
+      }
+    }
     Text {
       objectName: "vpnLastHelperExit"
       width: parent.width
@@ -121,7 +167,7 @@ Item {
 
     // Diagnostics Results List
     Repeater {
-      model: root.items
+      model: root.results
 
       Ui.BorderSurface {
         id: diagnosticResult
@@ -171,7 +217,7 @@ Item {
               width: parent.width
               text: modelData.name || root.tr("diagnostics.fallbackName")
               visible: !diagnosticResult.messageOnly
-              wrapMode: Text.WordWrap
+              wrapMode: Text.Wrap
               color: Commons.Color.popups.text
               font.family: Commons.Style.font.family
               font.pixelSize: Commons.Style.font.bodySmall
@@ -185,7 +231,7 @@ Item {
               color: Commons.Color.popups.text
               font.family: Commons.Style.font.family
               font.pixelSize: diagnosticResult.messageOnly ? Commons.Style.font.bodySmall : Commons.Style.font.caption
-              wrapMode: Text.WordWrap
+              wrapMode: Text.Wrap
             }
           }
         }
